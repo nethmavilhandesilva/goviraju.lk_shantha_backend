@@ -949,32 +949,26 @@ class SalesEntryController extends Controller
         return Commission::amountFor($itemCode, $supplierCode, $pricePerKg);
     }
 
+/**
+ * Kuliya for a record, the same rule for every item ($weight is the record's net weight):
+ *   under 50 kg   -> kuliya = the weight  (35 kg -> 35)
+ *   50 kg or more -> kuliya = 50          (55 kg -> 50)
+ * Used only when the request doesn't send its own kuliya; a kuliya typed in the sales
+ * screen is saved as given. Must match calculateKuliyaLocally() in the frontend's SalesEntry.jsx.
+ */
 private function calculateKuliya($itemCode, $itemName, $weight)
 {
-    // If item code is CAA, kuliya = 1.50
-    if ($itemCode === 'CAA') {
-        return 1.50;
-    }
+    $weight = (float) $weight;
 
-    // If item name contains "කෙසෙල්", kuliya = 1.50
-    if (str_contains($itemName, 'කෙසෙල්')) {
-        return 1.50;
-    }
-
-    // Weight-based kuliya calculation
-    if ($weight < 10) {
+    if ($weight <= 0) {
         return 0;
-    } elseif ($weight >= 10 && $weight <= 19) {
-        return 20;
-    } elseif ($weight >= 20 && $weight <= 49) {
-        return 40;
-    } elseif ($weight >= 50 && $weight <= 99) {
-        return 50;
-    } elseif ($weight >= 100) {
-        return 1;
     }
 
-    return 0;
+    if ($weight >= 50) {
+        return 50;
+    }
+
+    return round($weight, 2);
 }
     public function calculateKuliyaApi(Request $request)
     {
