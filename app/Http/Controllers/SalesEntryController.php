@@ -695,6 +695,17 @@ class SalesEntryController extends Controller
         }
     }
 
+    /**
+     * The number the next new customer bill will get, for the print preview.
+     * Read-only: the number is only used up by markAsPrinted.
+     */
+    public function nextBillNumber()
+    {
+        $lastBillNo = \App\Models\BillNumber::first()?->last_bill_no ?? 999;
+
+        return response()->json(['next_bill_no' => (int) $lastBillNo + 1]);
+    }
+
     private function generateNewBillNumber()
     {
         return \DB::transaction(function () {

@@ -142,6 +142,7 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::post('/sales', [SalesEntryController::class, 'store']);
     Route::put('/sales/{sale}', [SalesEntryController::class, 'update']);
     Route::delete('/sales/{sale}', [SalesEntryController::class, 'destroy']);
+    Route::get('/sales/next-bill-no', [SalesEntryController::class, 'nextBillNumber']);
     Route::post('/sales/mark-printed', [SalesEntryController::class, 'markAsPrinted']);
     Route::post('/sales/confirm-print', [SalesEntryController::class, 'confirmPrint']);
     Route::post('/sales/cancel-print', [SalesEntryController::class, 'cancelPrint']);
