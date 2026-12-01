@@ -1,37 +1,36 @@
 <?php
 
+use App\Models\Commission;
 use App\Support\DefaultCommissions;
 
-test('default commission bands match the agreed price table', function (float $price, ?float $expected) {
-    expect(DefaultCommissions::forPrice($price))->toBe($expected);
-})->with([
-    [0.0, null],
-    [0.5, null],
-    [1.0, 0.50],
-    [9.0, 0.50],
-    [9.5, 0.50],   // gap between bands uses the lower band
-    [10.0, 1.00],
-    [20.0, 1.50],
-    [30.0, 2.00],
-    [44.9, 2.00],
-    [45.0, 2.50],
-    [60.0, 3.00],
-    [80.0, 4.00],
-    [100.0, 5.00],
-    [125.0, 6.00],
-    [150.0, 7.50],
-    [200.0, 10.00],
-    [250.0, 12.50],
-    [299.99, 12.50],
-    [300.0, 5.00],
-    [399.5, 5.00],
-    [400.0, 10.00],
-    [500.0, 15.00],
-    [600.0, 20.00],
-    [700.0, 25.00],
-    [800.0, 30.00],
-    [900.0, 35.00],
-    [999.9, 35.00],
-    [1000.0, 50.00],
-    [5000.0, 50.00], // open-ended top band
+// Both edges of every band in the desktop system, plus prices just past each edge
+dataset('commission prices', [
+    [0, 0.0], [0.99, 0.0],
+    [1, 0.5], [9.5, 0.5],
+    [9.51, 1.0], [19.5, 1.0],
+    [19.51, 1.5], [29.5, 1.5],
+    [29.51, 2.0], [44, 2.0],
+    [44.01, 2.5], [59, 2.5],
+    [59.5, 3.0], [79, 3.0],
+    [79.5, 4.0], [99, 4.0],
+    [99.5, 5.0], [124, 5.0],
+    [124.5, 6.0], [149, 6.0],
+    [149.5, 7.5], [199, 7.5],
+    [199.5, 10.0], [249, 10.0],
+    [249.5, 12.5], [299, 12.5],
+    [299.5, 15.0], [300, 15.0], [349, 15.0],
+    [349.5, 17.5], [399, 17.5],
+    [399.5, 20.0], [449, 20.0],
+    [449.5, 22.5], [500, 22.5],
+    [500.01, 25.0], [530, 25.0], [749, 25.0],
+    [749.5, 35.0], [999, 35.0],
+    [999.01, 50.0], [1000, 50.0], [5000, 50.0],
 ]);
+
+it('uses the desktop commission bands', function (float $price, float $expected) {
+    expect(DefaultCommissions::forPrice($price))->toBe($expected);
+})->with('commission prices');
+
+it('gives every item and supplier the same commission without reading the table', function (float $price, float $expected) {
+    expect(Commission::amountFor('ANY-ITEM', 'ANY-SUPPLIER', $price))->toBe($expected);
+})->with('commission prices');

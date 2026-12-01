@@ -3,64 +3,57 @@
 namespace App\Support;
 
 /**
- * Built-in commission bands (commission per kg by sale price per kg).
- *
- * These are the default general commissions and are applied even when the
- * commissions table is empty or unreachable. The commissions table is only a
- * secondary source: item/supplier specific rules there still override these,
- * and its general rules are used only for prices these bands do not cover.
- *
- * Each band is [starting_price, end_price, commission_amount]; a null end
- * price means "and above".
+ * The commission bands (commission per kg by sale price per kg), copied from the
+ * desktop system. These are the only commissions used; see Commission::amountFor.
  */
 class DefaultCommissions
 {
-    public const BANDS = [
-        [1.00,   9.00,   0.50],
-        [10.00,  19.00,  1.00],
-        [20.00,  29.00,  1.50],
-        [30.00,  44.00,  2.00],
-        [45.00,  59.00,  2.50],
-        [60.00,  79.00,  3.00],
-        [80.00,  99.00,  4.00],
-        [100.00, 124.00, 5.00],
-        [125.00, 149.00, 6.00],
-        [150.00, 199.00, 7.50],
-        [200.00, 249.00, 10.00],
-        [250.00, 299.00, 12.50],
-        [300.00, 399.00, 5.00],
-        [400.00, 499.00, 10.00],
-        [500.00, 599.00, 15.00],
-        [600.00, 699.00, 20.00],
-        [700.00, 799.00, 25.00],
-        [800.00, 899.00, 30.00],
-        [900.00, 999.00, 35.00],
-        [1000.00, null,  50.00],
-    ];
+    /** Prices below this have no commission. */
+    public const MIN_PRICE = 1.0;
 
     /**
-     * Commission per kg for a sale price, or null when no band covers it.
-     * A price between two bands (e.g. 9.50 between 1-9 and 10-19) uses the lower band.
+     * [highest price in the band (inclusive), commission]. Each band starts just above
+     * the previous one, so 9.50 is in the first band and 9.51 in the second.
      */
-    public static function forPrice(float $pricePerKg): ?float
+    public const BANDS = [
+        [9.5,  0.50],
+        [19.5, 1.00],
+        [29.5, 1.50],
+        [44,   2.00],
+        [59,   2.50],
+        [79,   3.00],
+        [99,   4.00],
+        [124,  5.00],
+        [149,  6.00],
+        [199,  7.50],
+        [249,  10.00],
+        [299,  12.50],
+        [349,  15.00],
+        [399,  17.50],
+        [449,  20.00],
+        [500,  22.50],
+        [749,  25.00],
+        [999,  35.00],
+    ];
+
+    /** Commission for any price above the last band. */
+    public const ABOVE_ALL_BANDS = 50.00;
+
+    /**
+     * Commission per kg for a sale price.
+     */
+    public static function forPrice(float $pricePerKg): float
     {
-        if ($pricePerKg <= 0) {
-            return null;
+        if ($pricePerKg < self::MIN_PRICE) {
+            return 0.00;
         }
 
-        $match = null;
-        foreach (self::BANDS as [$start, $end, $amount]) {
-            if ($start > $pricePerKg) {
-                continue;
-            }
-            if ($end !== null && $end < floor($pricePerKg)) {
-                continue;
-            }
-            if ($match === null || $start > $match[0]) {
-                $match = [$start, $amount];
+        foreach (self::BANDS as [$upTo, $amount]) {
+            if ($pricePerKg <= $upTo) {
+                return $amount;
             }
         }
 
-        return $match === null ? null : (float) $match[1];
+        return self::ABOVE_ALL_BANDS;
     }
 }
