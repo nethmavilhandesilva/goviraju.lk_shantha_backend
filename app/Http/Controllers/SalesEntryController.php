@@ -3,6 +3,8 @@
 namespace App\Http\Controllers;
 
 use App\Mail\DayEndWeightReportMail;
+use App\Mail\CustomerBillMail;
+use Illuminate\Support\Facades\Mail;
 use App\Models\GrnEntry;
 use App\Models\Supplier;
 use App\Models\Sale;
@@ -700,6 +702,46 @@ class SalesEntryController extends Controller
      * The number the next new customer bill will get, for the print preview.
      * Read-only: the number is only used up by markAsPrinted.
      */
+    /**
+     * Email a copy of a printed customer bill (sent after F1 prints it).
+     * Answers at once; the email is sent after the response has gone back, so the
+     * billing screen never waits for the mail server. Failures are only logged.
+     */
+    public function emailBillCopy(Request $request): JsonResponse
+    {
+        $data = $request->validate([
+            'bill_no' => 'required|string|max:50',
+            'customer_code' => 'nullable|string|max:100',
+            'customer_name' => 'nullable|string|max:255',
+            'total' => 'nullable|numeric',
+            'html' => 'required|string|max:2000000',
+        ]);
+
+        $recipients = array_values(array_filter(array_map('trim', explode(',', (string) config('services.bill_copy.to')))));
+        if (empty($recipients)) {
+            return response()->json(['status' => 'skipped']);
+        }
+
+        $mail = new CustomerBillMail(
+            billNo: $data['bill_no'],
+            customerCode: strtoupper((string) ($data['customer_code'] ?? '')),
+            customerName: (string) ($data['customer_name'] ?? ''),
+            billTotal: (float) ($data['total'] ?? 0),
+            billHtml: $data['html'],
+            printedAt: now()->format('Y-m-d h:i A'),
+        );
+
+        dispatch(function () use ($recipients, $mail, $data) {
+            try {
+                Mail::to($recipients)->send($mail);
+            } catch (\Throwable $e) {
+                Log::warning("Customer bill email failed for bill {$data['bill_no']}: " . $e->getMessage());
+            }
+        })->afterResponse();
+
+        return response()->json(['status' => 'queued']);
+    }
+
     public function nextBillNumber()
     {
         $lastBillNo = \App\Models\BillNumber::first()?->last_bill_no ?? 999;

@@ -39,4 +39,9 @@ return [
         'key' => env('GOOGLE_TTS_API_KEY'),
     ],
 
+    // Printed customer bills are emailed here (comma separated). Override with BILL_EMAIL_TO in .env
+    'bill_copy' => [
+        'to' => env('BILL_EMAIL_TO', 'nethmavilhan@gmail.com,thrcorner@gmail.com'),
+    ],
+
 ];
