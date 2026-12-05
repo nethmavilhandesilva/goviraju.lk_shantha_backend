@@ -81,8 +81,9 @@ class ReportController2 extends Controller
             }
         }
 
-        // 🧮 Sales Total
-        $salesTotal = Sale::sum('total');
+        // 🧮 Sales Total: sale value + bag charge (packs x pack cost) + kuliya, worked out from each
+        // record's figures (the stored `total` does not always include the bags and never the kuliya)
+        $salesTotal = (float) Sale::sum(DB::raw('COALESCE(weight, 0) * COALESCE(price_per_kg, 0) + COALESCE(packs, 0) * COALESCE(CustomerPackCost, 0) + COALESCE(Kuliya, 0)'));
         $totalDr += (float)$salesTotal;
         $reportData[] = [
             'description' => 'Sales Total',
@@ -90,8 +91,8 @@ class ReportController2 extends Controller
             'cr' => null
         ];
 
-        // 💰 Supplier Cost (NEW: Add SupplierTotal as an expense)
-        $supplierTotalCost = Sale::sum('SupplierTotal');
+        // 💰 Paid to farmers: farmer total + the bags (packs x pack cost), as on the supplier bill
+        $supplierTotalCost = (float) Sale::sum(DB::raw('COALESCE(SupplierTotal, 0) + COALESCE(packs, 0) * COALESCE(CustomerPackCost, 0)'));
         $totalCr += (float)$supplierTotalCost; // This is an expense, so it goes to Cr (payments) column
         $reportData[] = [
             'description' => 'සැපයුම්කරු පිරිවැය:',
@@ -99,9 +100,9 @@ class ReportController2 extends Controller
             'cr' => (float)$supplierTotalCost
         ];
 
-        // 💰 Commission profit: what customers paid minus what farmers get, over all records
-        $commissionProfit = (float)$salesTotal - (float)$supplierTotalCost;
+        // 💰 Commission income: sales total minus what farmers get minus the kuliya passed on
         $kuliyaTotal = (float)Sale::sum('Kuliya');
+        $commissionProfit = (float)$salesTotal - (float)$supplierTotalCost - $kuliyaTotal;
 
         // 💰 Profit Calculation
         $sales = Sale::all();
