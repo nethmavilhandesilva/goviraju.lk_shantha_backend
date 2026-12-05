@@ -65,7 +65,7 @@ class Sale extends Model
     public $timestamps = true;
 
     /** Columns that decide which commission rule applies to a sale. */
-    public const COMMISSION_INPUTS = ['supplier_code', 'item_code', 'price_per_kg'];
+    public const COMMISSION_INPUTS = ['supplier_code', 'item_code', 'price_per_kg', 'weight'];
 
     protected static function booted(): void
     {
@@ -94,7 +94,9 @@ class Sale extends Model
         $this->commission_amount = $commission;
         $this->SupplierPricePerKg = $supplierPricePerKg;
         $this->SupplierTotal = $supplierTotal;
-        $this->profit = (float) ($this->total ?? 0) - $supplierTotal;
+        // Profit is the commission earned: sale value (weight x price) minus what the farmer gets.
+        // The bag charge in `total` is not profit.
+        $this->profit = (float) ($this->weight ?? 0) * $pricePerKg - $supplierTotal;
 
         return $this;
     }

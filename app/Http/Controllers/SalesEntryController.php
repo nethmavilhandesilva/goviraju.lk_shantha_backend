@@ -308,7 +308,8 @@ class SalesEntryController extends Controller
             $supplierPricePerKg = abs($pricePerKg - $commissionAmount);
 
             $supplierTotal = $incomingNetWeight * $supplierPricePerKg;
-            $profit = $recalculatedIncomingTotal - $supplierTotal;
+            // Commission earned only: the bag charge is not profit
+            $profit = $incomingNetWeight * $pricePerKg - $supplierTotal;
 
             $settingDate = Setting::value('value') ?? now()->toDateString();
 
@@ -772,7 +773,8 @@ class SalesEntryController extends Controller
             $supplierPricePerKg = abs($newPricePerKg - $commissionAmount);
             $newSupplierTotal = $validatedData['weight'] * $supplierPricePerKg;
             $newTotal = ($validatedData['weight'] * $newPricePerKg) + ($validatedData['packs'] * $newBagPrice);
-            $newProfit = $newTotal - $newSupplierTotal;
+            // Commission earned only: the bag charge in $newTotal is not profit
+            $newProfit = ($validatedData['weight'] * $newPricePerKg) - $newSupplierTotal;
 
             // --- KULIYA CALCULATION ---
             $bagWeightPerUnit = (float) ($item->bag_real_price ?? 0);
@@ -865,7 +867,7 @@ class SalesEntryController extends Controller
                     'Kuliya' => $kuliya,  // ← ADD THIS LINE
                     'total' => DB::raw("weight * $newPricePerKg + packs * $newBagPrice"),
                     'SupplierTotal' => DB::raw("weight * $supplierPricePerKg"),
-                    'profit' => DB::raw("(weight * $newPricePerKg + packs * $newBagPrice) - (weight * $supplierPricePerKg)"),
+                    'profit' => DB::raw("(weight * $newPricePerKg) - (weight * $supplierPricePerKg)"),
                     'updated' => 'Y',
                 ]);
 
