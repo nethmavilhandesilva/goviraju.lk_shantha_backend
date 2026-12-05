@@ -31,6 +31,7 @@ it('uses the desktop commission bands', function (float $price, float $expected)
     expect(DefaultCommissions::forPrice($price))->toBe($expected);
 })->with('commission prices');
 
-it('gives every item and supplier the same commission without reading the table', function (float $price, float $expected) {
+// An item and supplier with no rules in the commissions table get the fixed bands
+it('uses the fixed bands when the commissions table has no rule for the item or supplier', function (float $price, float $expected) {
     expect(Commission::amountFor('ANY-ITEM', 'ANY-SUPPLIER', $price))->toBe($expected);
 })->with('commission prices');
