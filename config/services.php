@@ -41,7 +41,10 @@ return [
 
     // Printed customer bills are emailed here (comma separated). Override with BILL_EMAIL_TO in .env
     'bill_copy' => [
-        'to' => env('BILL_EMAIL_TO', 'nethmavilhan@gmail.com,thrcorner@gmail.com'),
+        'to' => env('BILL_EMAIL_TO', 'nethmavilhan@gmail.com,thrcorner@gmail.com,shanthatrdrs@outlook.com'),
     ],
+
+    // Shown at the start of every email subject. Override with SHOP_NAME in .env
+    'shop_name' => env('SHOP_NAME', 'Shantha Traders'),
 
 ];

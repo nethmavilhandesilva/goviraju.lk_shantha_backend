@@ -7,6 +7,8 @@ use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Facades\Route; // <-- ADDED: Necessary for defining route groups
 
 use Illuminate\Support\Facades\View;
+use Illuminate\Support\Facades\Event;
+use Illuminate\Mail\Events\MessageSending;
 use App\Models\GrnEntry;
 use App\Models\Item;
 use App\Models\Customer;
@@ -29,6 +31,15 @@ class AppServiceProvider extends ServiceProvider
     {
         // ✅ Set default string length for older MySQL versions
         Schema::defaultStringLength(191);
+
+        // Every email the system sends starts its subject with the shop name
+        Event::listen(MessageSending::class, function (MessageSending $event) {
+            $shop = trim((string) config('services.shop_name'));
+            $subject = (string) $event->message->getSubject();
+            if ($shop !== '' && !str_starts_with($subject, $shop)) {
+                $event->message->subject($subject === '' ? $shop : "{$shop} - {$subject}");
+            }
+        });
 
         // ✅ Automatically share 'entries' with specific modal views
         View::composer([
