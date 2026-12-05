@@ -10,7 +10,7 @@ use Illuminate\Mail\Mailables\Envelope;
 use Illuminate\Queue\SerializesModels;
 
 /**
- * Copy of a printed customer bill. The attachment is the exact HTML document that was sent
+ * Copy of a printed customer or supplier (farmer) bill. The attachment is the exact HTML document that was sent
  * to the printer, so it opens looking the same as the printed bill (Sinhala text included).
  */
 class CustomerBillMail extends Mailable
@@ -24,23 +24,26 @@ class CustomerBillMail extends Mailable
         public float $billTotal,
         public string $billHtml,
         public string $printedAt,
+        public string $kind = 'customer', // 'customer' or 'supplier'
     ) {
     }
 
     public function envelope(): Envelope
     {
         return new Envelope(
-            subject: "Customer bill {$this->billNo} - {$this->customerCode}",
+            subject: "{$this->label()} {$this->billNo} - {$this->customerCode}",
         );
     }
 
     public function content(): Content
     {
         return new Content(htmlString: sprintf(
-            '<p>Customer bill <b>%s</b> was printed.</p>'
-            . '<p>Customer: <b>%s</b> %s<br>Total: <b>Rs. %s</b><br>Printed: %s</p>'
+            '<p>%s <b>%s</b> was printed.</p>'
+            . '<p>%s: <b>%s</b> %s<br>Total: <b>Rs. %s</b><br>Printed: %s</p>'
             . '<p>The bill is attached (open it in a browser to see or print it exactly as printed).</p>',
+            e($this->label()),
             e($this->billNo),
+            $this->kind === 'supplier' ? 'Supplier' : 'Customer',
             e($this->customerCode),
             e($this->customerName),
             number_format($this->billTotal, 2),
@@ -48,9 +51,15 @@ class CustomerBillMail extends Mailable
         ));
     }
 
+    private function label(): string
+    {
+        return $this->kind === 'supplier' ? 'Supplier bill' : 'Customer bill';
+    }
+
     public function attachments(): array
     {
-        $file = preg_replace('/[^A-Za-z0-9_-]/', '_', "bill-{$this->billNo}-{$this->customerCode}") . '.html';
+        $prefix = $this->kind === 'supplier' ? 'supplier-bill' : 'bill';
+        $file = preg_replace('/[^A-Za-z0-9_-]/', '_', "{$prefix}-{$this->billNo}-{$this->customerCode}") . '.html';
 
         return [
             Attachment::fromData(fn () => $this->billHtml, $file)->withMime('text/html'),

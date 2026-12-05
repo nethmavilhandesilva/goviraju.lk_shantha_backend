@@ -703,7 +703,7 @@ class SalesEntryController extends Controller
      * Read-only: the number is only used up by markAsPrinted.
      */
     /**
-     * Email a copy of a printed customer bill (sent after F1 prints it).
+     * Email a copy of a printed customer bill (F1) or supplier bill (F4, kind=supplier).
      * Answers at once; the email is sent after the response has gone back, so the
      * billing screen never waits for the mail server. Failures are only logged.
      */
@@ -715,6 +715,7 @@ class SalesEntryController extends Controller
             'customer_name' => 'nullable|string|max:255',
             'total' => 'nullable|numeric',
             'html' => 'required|string|max:2000000',
+            'kind' => 'nullable|in:customer,supplier',
         ]);
 
         $recipients = array_values(array_filter(array_map('trim', explode(',', (string) config('services.bill_copy.to')))));
@@ -729,6 +730,7 @@ class SalesEntryController extends Controller
             billTotal: (float) ($data['total'] ?? 0),
             billHtml: $data['html'],
             printedAt: now()->format('Y-m-d h:i A'),
+            kind: $data['kind'] ?? 'customer',
         );
 
         dispatch(function () use ($recipients, $mail, $data) {
