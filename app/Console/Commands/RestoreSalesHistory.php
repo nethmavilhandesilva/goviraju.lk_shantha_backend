@@ -53,10 +53,15 @@ class RestoreSalesHistory extends Command
 
     private function restore(string $date, bool $move): int
     {
-        $active = DB::table(self::BACKUP_TABLE)->where('restore_date', $date)->whereNull('undone_at')->first();
-        if ($active) {
-            $this->error("{$date} was already moved back on {$active->restored_at} (backup #{$active->id}). Run --undo first.");
-            return self::FAILURE;
+        // An earlier move still blocks a new one while its rows are in the sales table. Once Day
+        // Process has moved them all back into history, it no longer does; its backup is kept.
+        foreach (DB::table(self::BACKUP_TABLE)->where('restore_date', $date)->whereNull('undone_at')->orderBy('id')->get() as $earlier) {
+            $stillInSales = DB::table('sales')->whereIn('id', json_decode($earlier->sales_ids ?? '[]', true))->count();
+            if ($stillInSales > 0) {
+                $this->error("{$date} was already moved back on {$earlier->restored_at} (backup #{$earlier->id}) and {$stillInSales} of those records are still in sales. Run --undo first.");
+                return self::FAILURE;
+            }
+            $this->warn("Backup #{$earlier->id} ({$earlier->restored_at}): its records were already moved back into history by Day Process. It is kept as a copy of the figures from before that move.");
         }
 
         $rows = DB::table('sales_histories')->whereDate('Date', $date)->orderBy('id')->get();

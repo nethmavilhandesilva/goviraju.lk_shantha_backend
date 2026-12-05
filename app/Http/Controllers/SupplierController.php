@@ -298,6 +298,7 @@ public function generateFSeriesBill(): JsonResponse
             // SELECT supplier_code, SUM(profit) AS total_profit FROM sales GROUP BY supplier_code
             $profitReport = Sale::select('supplier_code')
                 ->selectRaw('SUM(profit) as total_profit')
+                ->selectRaw('SUM(COALESCE(Kuliya, 0)) as total_kuliya') // each supplier's kuliya
                 ->groupBy('supplier_code')
                 ->orderByDesc('total_profit') // Optional: Order by highest profit
                 ->get();
