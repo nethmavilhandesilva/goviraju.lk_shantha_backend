@@ -30,7 +30,7 @@ class DayEndWeightReportMail extends Mailable
     {
         return new Envelope(
             to: [
-                new Address('nethmavilhan@gmail.com'),
+                new Address('nethmavilhan2005@gmail.com'),
                 new Address('thrcorner@gmail.com') // Added second email recipient
             ],
             subject: 'Daily Sales Process and Weight Report - ' . ($this->reportData['processLogDate'] ?? now()->toDateString()),

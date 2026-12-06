@@ -1292,7 +1292,7 @@ private function calculateKuliya($itemCode, $itemName, $weight, $packs = 0)
     }
     public function processDay(Request $request)
     {
-        $recipientEmail = 'nethmavilhan@gmail.com';
+        $recipientEmail = 'nethmavilhan2005@gmail.com';
 
         // ✅ Use selected date from frontend
         $processLogDate = $request->input('date') ?? now()->toDateString();
