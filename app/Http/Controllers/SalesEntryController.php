@@ -225,7 +225,7 @@ class SalesEntryController extends Controller
             // --- KULIYA CALCULATION (USE CUSTOM VALUE IF PROVIDED) ---
             $kuliya = $request->filled('kuliya')
                 ? (float) $validated['kuliya']
-                : $this->calculateKuliya($validated['item_code'], $validated['item_name'], $incomingNetWeight);
+                : $this->calculateKuliya($validated['item_code'], $validated['item_name'], $incomingNetWeight, $numPacks);
 
             $billPrinted = $validated['bill_printed'] ?? null;
 
@@ -260,7 +260,7 @@ class SalesEntryController extends Controller
                     // --- KULIYA CALCULATION FOR UPDATE (USE CUSTOM OR CALCULATE) ---
                     $updatedKuliya = $request->filled('kuliya')
                         ? (float) $validated['kuliya']
-                        : $this->calculateKuliya($validated['item_code'], $validated['item_name'], $newWeight);
+                        : $this->calculateKuliya($validated['item_code'], $validated['item_name'], $newWeight, $newPacks);
 
                     $history = $existingSale->breakdown_history;
                     if (is_string($history)) {
@@ -827,7 +827,7 @@ class SalesEntryController extends Controller
 
             $kuliya = $request->filled('kuliya')
                 ? (float) $validatedData['kuliya']
-                : $this->calculateKuliya($validatedData['item_code'], $validatedData['item_name'], $incomingNetWeight);
+                : $this->calculateKuliya($validatedData['item_code'], $validatedData['item_name'], $incomingNetWeight, (int) $validatedData['packs']);
 
             // --- 5. Track Original for Adjustment Logs (Only if Printed) ---
             if ($originalData['bill_printed'] === 'Y') {
@@ -1007,14 +1007,19 @@ class SalesEntryController extends Controller
     }
 
 /**
- * Kuliya for a record, the same rule for every item ($weight is the record's net weight):
- *   under 50 kg   -> kuliya = the weight  (35 kg -> 35)
- *   50 kg or more -> kuliya = 50          (55 kg -> 50)
+ * Default kuliya for a record ($weight is the record's net weight):
+ *   item has a kuliya per bag (items.pack_due, "මල්ලක කුලිය") -> pack_due × packs
+ *   item has none -> under 50 kg = the weight, 50 kg or more = 50
  * Used only when the request doesn't send its own kuliya; a kuliya typed in the sales
  * screen is saved as given. Must match calculateKuliyaLocally() in the frontend's SalesEntry.jsx.
  */
-private function calculateKuliya($itemCode, $itemName, $weight)
+private function calculateKuliya($itemCode, $itemName, $weight, $packs = 0)
 {
+    $perBag = (float) (Item::where('no', $itemCode)->value('pack_due') ?? 0);
+    if ($perBag > 0) {
+        return round($perBag * max((int) $packs, 1), 2);
+    }
+
     $weight = (float) $weight;
 
     if ($weight <= 0) {
@@ -1045,7 +1050,8 @@ private function calculateKuliya($itemCode, $itemName, $weight)
         $kuliya = $this->calculateKuliya(
             $request->item_code,
             $request->item_name,
-            $incomingNetWeight
+            $incomingNetWeight,
+            $numPacks
         );
 
         return response()->json(['kuliya' => $kuliya]);
