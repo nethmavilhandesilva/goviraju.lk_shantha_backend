@@ -28,9 +28,8 @@ class Commission extends Model
      * The commissions table comes first:
      *   1. a rule for this item whose price range covers the price
      *   2. otherwise a rule for this supplier (rule with no item) whose price range covers the price
-     *   3. the item or supplier has rules, but none covers the price: 0
-     * Only when the table has no rule at all for this item or supplier are the fixed bands
-     * in App\Support\DefaultCommissions used.
+     *   3. no table rule covers the price (or there are none): the fixed bands in
+     *      App\Support\DefaultCommissions
      */
     public static function amountFor($itemCode, $supplierCode, $pricePerKg): float
     {
@@ -52,20 +51,15 @@ class Commission extends Model
         }
 
         try {
-            $hasRules = false;
             foreach ($scopes as $scope) {
                 $rules = static::query()->tap($scope)->get();
                 if ($rules->isEmpty()) {
                     continue;
                 }
-                $hasRules = true;
                 $rule = static::matchingRule($rules, $price);
                 if ($rule) {
                     return (float) $rule->commission_amount;
                 }
-            }
-            if ($hasRules) {
-                return 0.00; // the table has this item/supplier, so the fixed bands are not used
             }
         } catch (\Throwable $e) {
             Log::warning('Commission table lookup failed, using the fixed bands: ' . $e->getMessage());
