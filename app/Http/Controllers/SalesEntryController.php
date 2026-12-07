@@ -1292,17 +1292,21 @@ private function calculateKuliya($itemCode, $itemName, $weight, $packs = 0)
     }
     public function processDay(Request $request)
     {
-        $recipientEmail = 'nethmavilhan2005@gmail.com';
+        $recipientEmails = array_values(array_filter(array_map(
+            'trim',
+            explode(',', (string) config('services.day_end_report.to'))
+        )));
 
         // ✅ Use selected date from frontend
         $processLogDate = $request->input('date') ?? now()->toDateString();
 
         // ✅ Get last stored date from settings.value (ONLY for adjustments)
-        $lastSetting = \App\Models\Setting::where('key', 'last_day_started_date')->first();
+        $lastSetting = Setting::where('key', 'last_day_started_date')->first();
         $adjustmentDate = $lastSetting ? $lastSetting->value : $processLogDate;
 
-        // 1️⃣ Fetch Current Sales
+        // 1️⃣ Fetch Current Sales - every record is moved
         $allSales = Sale::all();
+        $movedSaleIds = $allSales->pluck('id')->all();
         $totalRecordsToMove = $allSales->count();
 
         if ($totalRecordsToMove === 0) {
@@ -1325,58 +1329,51 @@ private function calculateKuliya($itemCode, $itemName, $weight, $packs = 0)
                 'advance_created_date' => null
             ]);
 
-        // 3️⃣ Summarize Sales
+        // 3️⃣ Summarize Sales by item
         $summarizedSales = Sale::selectRaw("
-        item_code, item_name,
-        SUM(packs) AS packs,
-        SUM(weight) AS weight,
-        SUM(total) AS total
-    ")
+            item_code, item_name,
+            SUM(packs) AS packs,
+            SUM(weight) AS weight,
+            SUM(total) AS total
+        ")
+            ->whereIn('id', $movedSaleIds)
             ->groupBy('item_code', 'item_name')
             ->orderBy('item_name', 'asc')
             ->get();
 
-        // Add pack_due
-        $summarizedSales = $summarizedSales->map(function ($sale) {
-            $item = \App\Models\Item::where('no', $sale->item_code)->first();
-            $sale->pack_due = $item ? $item->pack_due : 0;
+        // Add pack cost (item pack_due)
+        $packDues = Item::whereIn('no', $summarizedSales->pluck('item_code'))->pluck('pack_due', 'no');
+        $summarizedSales = $summarizedSales->map(function ($sale) use ($packDues) {
+            $sale->pack_cost = (float) ($packDues[$sale->item_code] ?? 0);
             return $sale;
         });
 
         // 4️⃣ Group Sales by Customer → Bill
-        $groupedSales = $allSales->groupBy('customer_code')->map(function ($customerSales) {
+        $groupedSales = $allSales->sortBy('bill_no')->groupBy('customer_code')->sortKeys()->map(function ($customerSales) {
             return $customerSales->groupBy('bill_no');
         });
 
         // 5️⃣ Supplier Report
-        $supplierReport = \App\Models\Sale::select([
-            'supplier_code',
-            'customer_code',
-            'item_code',
-            'item_name',
-            'SupplierWeight',
-            'SupplierPricePerKg',
-            'SupplierTotal',
-            'SupplierPackCost',
-            'SupplierPackLabour',
-            'profit',
-            'supplier_bill_printed',
-            'supplier_bill_no',
-            'Date'
-        ])
-            ->orderBy('Date', 'desc')
-            ->get()
-            ->groupBy('supplier_code');
+        $supplierReport = $allSales->sortByDesc('Date')->groupBy('supplier_code')->sortKeys();
 
         // Totals
         $totals = $summarizedSales->reduce(function ($acc, $sale) {
             $acc['total_weight'] += (float) $sale->weight;
-            $acc['total_net_total'] += ((float) $sale->total - ((float) $sale->packs * (float) $sale->pack_due));
+            $acc['total_packs'] += (float) $sale->packs;
+            $acc['total_pack_cost'] += (float) $sale->packs * (float) $sale->pack_cost;
+            $acc['total_sales'] += (float) $sale->total;
+            $acc['total_net_total'] += ((float) $sale->total - ((float) $sale->packs * (float) $sale->pack_cost));
             return $acc;
         }, [
             'total_weight' => 0.0,
+            'total_packs' => 0.0,
+            'total_pack_cost' => 0.0,
+            'total_sales' => 0.0,
             'total_net_total' => 0.0
         ]);
+
+        // 6️⃣ How the day went: today vs previous days in history (must run before the move)
+        $summary = \App\Support\DayEndSummary::build($allSales, $processLogDate);
 
         // Email Data
         $reportData = [
@@ -1389,20 +1386,30 @@ private function calculateKuliya($itemCode, $itemName, $weight, $packs = 0)
             'adjustments' => $adjustments,
             'supplier_report' => $supplierReport,
             'totals' => $totals,
+            'summary' => $summary,
         ];
 
-        \DB::beginTransaction();
+        DB::beginTransaction();
 
         try {
-
             // Move Sales → SalesHistory
             $historyData = [];
-            $allowedColumns = (new \App\Models\Sale())->getFillable();
+            $allowedColumns = (new Sale())->getFillable();
+            $historyHasTimestamps = \Illuminate\Support\Facades\Schema::hasColumns('sales_histories', ['created_at', 'updated_at']);
+
+            // Keep each insert under MySQL's placeholder limit (65535)
+            $chunkSize = (int) min(500, max(1, floor(60000 / max(1, count($allowedColumns) + 2))));
 
             foreach ($allSales as $sale) {
                 $data = $sale->only($allowedColumns);
                 unset($data['id']);
                 $data['bag_real_weight'] = $sale->bag_real_weight ?? 0;
+
+                // Preserve original timestamps
+                if ($historyHasTimestamps) {
+                    $data['created_at'] = $sale->created_at ?? now();
+                    $data['updated_at'] = $sale->updated_at ?? now();
+                }
 
                 foreach ($data as $key => $value) {
                     if (is_array($value)) {
@@ -1413,39 +1420,53 @@ private function calculateKuliya($itemCode, $itemName, $weight, $packs = 0)
                 $historyData[] = $data;
             }
 
-            \App\Models\SalesHistory::insert($historyData);
-            \App\Models\Sale::query()->delete();
+            foreach (array_chunk($historyData, $chunkSize) as $chunk) {
+                SalesHistory::insert($chunk);
+            }
+
+            // Delete exactly the rows that were copied to history
+            // (rows added while this was running stay for the next day process)
+            foreach (array_chunk($movedSaleIds, 1000) as $idChunk) {
+                Sale::whereIn('id', $idChunk)->delete();
+            }
 
             // ✅ SAVE SELECTED DATE TO SETTINGS
-            \App\Models\Setting::updateOrCreate(
+            Setting::updateOrCreate(
                 ['key' => 'last_day_started_date'],
                 ['value' => $processLogDate]
             );
 
-            \DB::commit();
-
-            // Send Email
-            try {
-                \Mail::to($recipientEmail)->send(new DayEndWeightReportMail($reportData));
-            } catch (\Exception $e) {
-                \Log::error("Mail Error: " . $e->getMessage());
-            }
-
-            return response()->json([
-                'success' => true,
-                'message' => "Process complete. Reports emailed.",
-                'adjustment_date_used' => $adjustmentDate,
-                'saved_date' => $processLogDate
-            ]);
-
+            DB::commit();
         } catch (\Exception $e) {
-            \DB::rollBack();
+            DB::rollBack();
+            Log::error('ProcessDay Error: ' . $e->getMessage());
 
             return response()->json([
                 'success' => false,
                 'message' => $e->getMessage()
             ], 500);
         }
+
+        // Send Email - one message per recipient so one bad address does not stop the others
+        $sentTo = [];
+        foreach ($recipientEmails as $recipient) {
+            try {
+                Mail::to($recipient)->send(new DayEndWeightReportMail($reportData));
+                $sentTo[] = $recipient;
+            } catch (\Exception $e) {
+                Log::error("Day end report mail to {$recipient} failed: " . $e->getMessage());
+            }
+        }
+
+        return response()->json([
+            'success' => true,
+            'message' => "Process complete. Moved {$totalRecordsToMove} sales records. Report emailed to " . count($sentTo) . " of " . count($recipientEmails) . " recipients.",
+            'adjustment_date_used' => $adjustmentDate,
+            'saved_date' => $processLogDate,
+            'sales_records_moved' => $totalRecordsToMove,
+            'emailed_to' => $sentTo,
+            'day_verdict' => $summary['verdict']['title'],
+        ]);
     }
     public function viewPublicBill($token)
     {

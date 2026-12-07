@@ -44,6 +44,11 @@ return [
         'to' => env('BILL_EMAIL_TO', 'nethmavilhan2005@gmail.com,thrcorner@gmail.com,shanthatrdrs@outlook.com'),
     ],
 
+    // The day end report (Process Day) is emailed here (comma separated). Override with DAY_END_EMAIL_TO in .env
+    'day_end_report' => [
+        'to' => env('DAY_END_EMAIL_TO', 'nethmavilhan2005@gmail.com,thrcorner@gmail.com,shanthatrdrs@outlook.com'),
+    ],
+
     // Shown at the start of every email subject. Override with SHOP_NAME in .env
     'shop_name' => env('SHOP_NAME', 'Shantha Traders'),
 
