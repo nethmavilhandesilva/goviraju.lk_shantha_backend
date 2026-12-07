@@ -58,20 +58,24 @@ class CustomersLoanController extends Controller
     /**
      * Helper to fetch loans for a specific date.
      */
-    private function fetchTodayLoans($date)
+    private function fetchTodayLoans($date, $endDate = null)
     {
-        // Start the query to fetch loans with related customers
+        // Loans for one day, or for a date range when $endDate is given
         $query = IncomeExpenses::with('customer')
-            ->whereDate('Date', $date)
             ->where('loan_type', '!=', 'returns');
+        if ($endDate) {
+            $query->whereDate('Date', '>=', $date)->whereDate('Date', '<=', $endDate);
+        } else {
+            $query->whereDate('Date', $date);
+        }
 
-        // Execute the query
-        $loans = $query->orderBy('created_at', 'desc')->get();
+        $loans = $query->orderBy('Date', 'desc')->orderBy('created_at', 'desc')->get();
 
         // Format loans for the frontend table
         return $loans->map(function ($loan) {
             return [
                 'id' => $loan->id, // Use IncomeExpenses ID for Edit/Delete
+                'date' => $loan->Date ? \Carbon\Carbon::parse($loan->Date)->toDateString() : null,
                 'customer_id' => $loan->customer_id,
                 'loan_type' => $loan->loan_type,
                 'description' => $loan->description,
@@ -104,8 +108,17 @@ class CustomersLoanController extends Controller
         // Get the date from Setting model or use today as fallback
         $settingDate = Setting::value('value') ?? now()->toDateString();
 
-        // Fetch today's loans using the helper
-        $loans = $this->fetchTodayLoans($settingDate);
+        // Today's loans, or the loans in the chosen date range (start_date / end_date)
+        $start = $request->query('start_date');
+        $end = $request->query('end_date');
+        if ($start && $end && strtotime($start) && strtotime($end)) {
+            if ($start > $end) {
+                [$start, $end] = [$end, $start];
+            }
+            $loans = $this->fetchTodayLoans($start, $end);
+        } else {
+            $loans = $this->fetchTodayLoans($settingDate);
+        }
 
         return response()->json([
             'grnCodes' => $grnCodes,
