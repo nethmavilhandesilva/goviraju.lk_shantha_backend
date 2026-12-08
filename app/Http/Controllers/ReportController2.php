@@ -6,18 +6,29 @@ use Illuminate\Http\Request;
 use App\Models\Setting;
 use App\Models\IncomeExpenses;
 use App\Models\Sale;
+use App\Models\SalesHistory;
+use App\Models\Customer;
 use App\Models\GrnEntry;
 use Illuminate\Support\Facades\DB;
 use Carbon\Carbon;
 
 class ReportController2 extends Controller
 {
-   public function getFinancialData()
+   public function getFinancialData(Request $request)
 {
     try {
+        $from = $request->query('start_date');
+        $to = $request->query('end_date');
+        $valid = fn ($d) => is_string($d) && preg_match('/^\d{4}-\d{2}-\d{2}$/', $d);
+        if (!$valid($from) || !$valid($to)) {
+            $from = $to = null;
+        } elseif ($from > $to) {
+            [$from, $to] = [$to, $from];
+        }
+
         return response()->json([
             'success' => true,
-            'data' => $this->financialData(),
+            'data' => $this->financialData($from, $to),
         ]);
     } catch (\Exception $e) {
         return response()->json([
@@ -28,18 +39,35 @@ class ReportController2 extends Controller
 }
 
 /**
- * Figures of the financial (day end cash) report for the open day.
+ * Figures of the financial (day end cash) report for the open day, or for a date range
+ * ($from..$to, Y-m-d): past days are read from sales history, the open day from sales.
  * Also used by the day end email, so it must be called before sales move to history.
  */
-public function financialData(): array
+public function financialData(?string $from = null, ?string $to = null): array
 {
         // Fetch dates from Setting table
         $dates = Setting::pluck('value')->toArray();
+        $range = $from && $to;
 
-        // Fetch Income/Expenses filtered by dates
-        $records = IncomeExpenses::select('customer_short_name', 'supplier_code', 'bill_no', 'description', 'amount', 'loan_type')
-            ->whereIn('Date', $dates)
+        // Income/expenses of the open day, or of the chosen dates
+        $incomeQuery = fn () => $range
+            ? IncomeExpenses::whereBetween('Date', [$from, $to])
+            : IncomeExpenses::whereIn('Date', $dates);
+
+        // Sales of the open day, or of the chosen dates (open day in sales, earlier days in history)
+        $salesQueries = fn () => $range
+            ? [Sale::whereBetween('Date', [$from, $to]), SalesHistory::whereBetween('Date', [$from, $to])]
+            : [Sale::query()];
+        $salesSum = fn ($expr) => array_sum(array_map(fn ($q) => (float) $q->sum($expr), $salesQueries()));
+
+        $records = $incomeQuery()
+            ->select('Date', 'customer_id', 'customer_short_name', 'supplier_code', 'bill_no', 'description', 'amount', 'loan_type')
+            ->orderBy('Date')->orderBy('id')
             ->get();
+
+        // Customer codes of loans saved with only the customer id
+        $customerCodes = Customer::whereIn('id', $records->pluck('customer_id')->filter()->unique())
+            ->pluck('short_name', 'id');
 
         $reportData = [];
         $loanRows = [];
@@ -70,11 +98,12 @@ public function financialData(): array
             $dr = null;
             $cr = null;
 
-            $desc = $record->customer_short_name ?: '';
-            if (!empty($record->bill_no)) {
-                $desc .= " ({$record->bill_no})";
-            }
-            $desc .= " - {$record->description}";
+            // Customer code (customer loans) or farmer code (farmer loans), then bill no and description
+            $code = $record->customer_short_name
+                ?: ($record->customer_id ? ($customerCodes[$record->customer_id] ?? '') : '')
+                ?: ($record->supplier_code ?: '');
+            $desc = trim($code . (!empty($record->bill_no) ? " ({$record->bill_no})" : ''));
+            $desc = $desc !== '' ? "{$desc} - {$record->description}" : (string) $record->description;
 
             if (in_array($record->loan_type, ['old', 'farmer_old', 'ingoing'])) {
                 $dr = (float)$record->amount;
@@ -92,6 +121,8 @@ public function financialData(): array
 
             if ($dr !== null || $cr !== null) {
                 $loanRows[] = [
+                    'date' => $record->Date ? Carbon::parse($record->Date)->format('Y-m-d') : null,
+                    'code' => $code,
                     'description' => $desc,
                     'received' => $dr,
                     'paid' => $cr
@@ -101,7 +132,7 @@ public function financialData(): array
 
         // 🧮 Sales Total: sale value + bag charge (packs x pack cost) + kuliya, worked out from each
         // record's figures (the stored `total` does not always include the bags and never the kuliya)
-        $salesTotal = (float) Sale::sum(DB::raw('COALESCE(weight, 0) * COALESCE(price_per_kg, 0) + COALESCE(packs, 0) * COALESCE(CustomerPackCost, 0) + COALESCE(Kuliya, 0)'));
+        $salesTotal = $salesSum(DB::raw('COALESCE(weight, 0) * COALESCE(price_per_kg, 0) + COALESCE(packs, 0) * COALESCE(CustomerPackCost, 0) + COALESCE(Kuliya, 0)'));
         $totalDr += (float)$salesTotal;
         $reportData[] = [
             'description' => 'Sales Total',
@@ -110,7 +141,7 @@ public function financialData(): array
         ];
 
         // 💰 Paid to farmers: farmer total + the bags (packs x pack cost), as on the supplier bill
-        $supplierTotalCost = (float) Sale::sum(DB::raw('COALESCE(SupplierTotal, 0) + COALESCE(packs, 0) * COALESCE(CustomerPackCost, 0)'));
+        $supplierTotalCost = $salesSum(DB::raw('COALESCE(SupplierTotal, 0) + COALESCE(packs, 0) * COALESCE(CustomerPackCost, 0)'));
         $totalCr += (float)$supplierTotalCost; // This is an expense, so it goes to Cr (payments) column
         $reportData[] = [
             'description' => 'සැපයුම්කරු පිරිවැය:',
@@ -119,11 +150,11 @@ public function financialData(): array
         ];
 
         // 💰 Commission income: sales total minus what farmers get minus the kuliya passed on
-        $kuliyaTotal = (float)Sale::sum('Kuliya');
+        $kuliyaTotal = $salesSum('Kuliya');
         $commissionProfit = (float)$salesTotal - (float)$supplierTotalCost - $kuliyaTotal;
 
         // 💰 Profit Calculation
-        $sales = Sale::all();
+        $sales = collect($salesQueries())->flatMap(fn ($q) => $q->get());
         $saleCodes = $sales->pluck('code')->unique()->filter();
 
         $grnEntriesMap = GrnEntry::whereIn('code', $saleCodes)
@@ -165,26 +196,22 @@ public function financialData(): array
             ->first()->total ?? 0;
 
         // 🏦 Loans
-        $totalOldLoans = IncomeExpenses::whereIn('Date', $dates)
+        $totalOldLoans = $incomeQuery()
             ->where('loan_type', 'old')
             ->sum('amount');
 
-        $totaltodayLoans = IncomeExpenses::whereIn('Date', $dates)
+        $totaltodayLoans = $incomeQuery()
             ->where('loan_type', 'today')
             ->sum('amount');
 
         // 🧾 Sales Info
-        $totalQtySold = Sale::sum('weight');
-        $totalBillsPrinted = Sale::distinct('bill_no')->count('bill_no');
+        $totalQtySold = $salesSum('weight');
+        $totalBillsPrinted = $sales->pluck('bill_no')->filter(fn ($b) => $b !== null && $b !== '')->unique()->count();
 
         // 🕓 First and Last Bill Printed Time
-        $firstBill = Sale::where('bill_printed', 'Y')
-            ->orderBy('FirstTimeBillPrintedOn', 'asc')
-            ->first();
-
-        $lastBill = Sale::where('bill_printed', 'Y')
-            ->orderBy('FirstTimeBillPrintedOn', 'desc')
-            ->first();
+        $printedBills = $sales->where('bill_printed', 'Y')->sortBy(fn ($s) => (string) $s->FirstTimeBillPrintedOn)->values();
+        $firstBill = $printedBills->first();
+        $lastBill = $printedBills->last();
 
         $firstBillTime = $firstBill && $firstBill->FirstTimeBillPrintedOn ? 
             Carbon::parse($firstBill->FirstTimeBillPrintedOn)->setTimezone('Asia/Colombo')->format('h:i A') : 
@@ -226,7 +253,8 @@ public function financialData(): array
                 'firstBillNo' => $firstBillNo,
                 'lastBillNo' => $lastBillNo,
                 'companyName' => $companyName,
-                'settingDate' => $settingDateValue
+                'settingDate' => $settingDateValue,
+                'range' => $range ? ['start' => $from, 'end' => $to] : null,
         ];
 }
     
