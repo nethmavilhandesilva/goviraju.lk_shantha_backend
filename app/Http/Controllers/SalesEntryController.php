@@ -51,7 +51,7 @@ class SalesEntryController extends Controller
 
             // 🔐 Apply filter ONLY for role = User
             if ($currentUser->role === 'User') {
-                $query->where('UniqueCode', $currentUser->user_id);
+                $query->where('UniqueCode', $currentUser->dataCode());
             }
 
             // ✅ Execute query AFTER filtering
@@ -338,7 +338,7 @@ class SalesEntryController extends Controller
                 'breakdown_history' => [$currentEntry],
                 'Processed' => 'N',
                 'CustomerBillEnteredOn' => now(),
-                'UniqueCode' => auth()->user()->user_id,
+                'UniqueCode' => auth()->user()->dataCode(),
                 'Date' => $settingDate,
                 'ip_address' => $request->ip(),
                 'given_amount' => $validated['given_amount'],
@@ -1600,7 +1600,7 @@ private function calculateKuliya($itemCode, $itemName, $weight, $packs = 0)
 
             // Filter by user role if needed
             if ($currentUser->role === 'User') {
-                $query->where('UniqueCode', $currentUser->user_id);
+                $query->where('UniqueCode', $currentUser->dataCode());
             }
 
             $allSales = $query->orderBy('created_at', 'desc')->get();

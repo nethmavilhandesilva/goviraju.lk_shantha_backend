@@ -74,4 +74,10 @@ class User extends Authenticatable
         // Return the user_id value for authentication
         return $this->attributes['user_id'] ?? $this->attributes['id'];
     }
+
+    /** The user_id whose data this login works on (its own unless data_owner is set). */
+    public function dataCode(): string
+    {
+        return $this->data_owner ?: $this->user_id;
+    }
 }
