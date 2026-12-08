@@ -15,6 +15,24 @@ class ReportController2 extends Controller
    public function getFinancialData()
 {
     try {
+        return response()->json([
+            'success' => true,
+            'data' => $this->financialData(),
+        ]);
+    } catch (\Exception $e) {
+        return response()->json([
+            'success' => false,
+            'message' => 'Error generating financial report: ' . $e->getMessage()
+        ], 500);
+    }
+}
+
+/**
+ * Figures of the financial (day end cash) report for the open day.
+ * Also used by the day end email, so it must be called before sales move to history.
+ */
+public function financialData(): array
+{
         // Fetch dates from Setting table
         $dates = Setting::pluck('value')->toArray();
 
@@ -187,9 +205,7 @@ class ReportController2 extends Controller
         $settingDate = Setting::orderBy('created_at', 'desc')->first();
         $settingDateValue = $settingDate ? $settingDate->value : Carbon::now()->format('Y-m-d H:i');
 
-        return response()->json([
-            'success' => true,
-            'data' => [
+        return [
                 'reportData' => $reportData,
                 'totalDr' => $totalDr,
                 'totalCr' => $totalCr,
@@ -211,15 +227,7 @@ class ReportController2 extends Controller
                 'lastBillNo' => $lastBillNo,
                 'companyName' => $companyName,
                 'settingDate' => $settingDateValue
-            ]
-        ]);
-
-    } catch (\Exception $e) {
-        return response()->json([
-            'success' => false,
-            'message' => 'Error generating financial report: ' . $e->getMessage()
-        ], 500);
-    }
+        ];
 }
     
 public function getValue()

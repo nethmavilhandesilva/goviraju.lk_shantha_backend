@@ -1375,6 +1375,22 @@ private function calculateKuliya($itemCode, $itemName, $weight, $packs = 0)
         // 6️⃣ How the day went: today vs previous days in history (must run before the move)
         $summary = \App\Support\DayEndSummary::build($allSales, $processLogDate);
 
+        // 7️⃣ Day end cash report (same figures as the financial report screen).
+        // The drawer cash is typed on that screen and sent along by the frontend.
+        $openingCash = is_numeric($request->input('opening_cash')) ? (float) $request->input('opening_cash') : null;
+        try {
+            $cashReport = \App\Support\DayEndReports::cash(
+                app(\App\Http\Controllers\ReportController2::class)->financialData(),
+                $openingCash
+            );
+        } catch (\Throwable $e) {
+            Log::error('Day end cash report failed: ' . $e->getMessage());
+            $cashReport = null;
+        }
+
+        // 8️⃣ Detailed sales adjustments (before → after of every change to a printed bill)
+        $adjustmentReport = \App\Support\DayEndReports::adjustments($adjustments);
+
         // Email Data
         $reportData = [
             'processLogDate' => $processLogDate,
@@ -1387,6 +1403,8 @@ private function calculateKuliya($itemCode, $itemName, $weight, $packs = 0)
             'supplier_report' => $supplierReport,
             'totals' => $totals,
             'summary' => $summary,
+            'cash_report' => $cashReport,
+            'adjustment_report' => $adjustmentReport,
         ];
 
         DB::beginTransaction();

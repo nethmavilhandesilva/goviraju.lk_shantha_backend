@@ -96,6 +96,107 @@
 @endforeach
 </table>
 
+{{-- ================= DAY END CASH REPORT ================= --}}
+@php $cr = $reportData['cash_report'] ?? null; @endphp
+@if ($cr)
+<h2 style="{{ $h2 }}">💵 Day End Cash Report · විකුණුම් වාර්තාව</h2>
+<table style="{{ $tbl }}border:1px solid #d5dfd8;">
+<tr><td style="{{ $td }}background:#f5f8f6;">මුළු වෙළදාමේ එකතුව · Total sales</td><td style="{{ $tdr }}background:#f5f8f6;font-size:16px;font-weight:700;" colspan="3">{{ $num($cr['sales_total']) }}</td></tr>
+<tr>
+<td style="{{ $td }}">ලොරි වලින් ලද ආදායම · From lorries</td><td style="{{ $tdr }}">{{ $num(0) }}</td>
+<td style="{{ $td }}">ගොවියන්ගෙන් ලද ආදායම · From farmers</td><td style="{{ $tdr }}font-weight:600;">{{ $num($cr['commission']) }}<div style="font-size:11px;color:#777;font-weight:400;">paid: {{ $num($cr['supplier_total']) }}</div></td>
+</tr>
+</table>
+<table style="{{ $tbl }}margin-top:10px;">
+<tr><th style="{{ $th }}">විස්තරය</th><th style="{{ $thr }}">ලැබීම</th><th style="{{ $thr }}">ගෙවීම</th></tr>
+<tr><td style="{{ $td }}">මුළු වෙළදාමේ එකතුව</td><td style="{{ $tdr }}">{{ $num($cr['sales_total']) }}</td><td style="{{ $tdr }}"></td></tr>
+<tr><td style="{{ $td }}">කොමිස් අඩු කර ලොරි වලට ගෙවූ මුදල</td><td style="{{ $tdr }}"></td><td style="{{ $tdr }}">{{ $num(0) }}</td></tr>
+<tr><td style="{{ $td }}">කොමිස් අඩු කර ගොවියන්ට ගෙවූ මුදල</td><td style="{{ $tdr }}"></td><td style="{{ $tdr }}">{{ $num($cr['supplier_total']) }}</td></tr>
+<tr><td style="{{ $td }}">බෙදා හරිනු ලැබූ මුළු කුලී එකතුව</td><td style="{{ $tdr }}"></td><td style="{{ $tdr }}">{{ $num($cr['kuliya_total']) }}</td></tr>
+<tr><td style="{{ $td }}">දවස ආරම්භයේ ලාච්චුවේ තිබූ මුදල</td><td style="{{ $tdr }}">{{ $num($cr['opening_cash']) }}@unless($cr['opening_cash_entered'])<div style="font-size:11px;color:#b26a00;">not entered</div>@endunless</td><td style="{{ $tdr }}"></td></tr>
+<tr><td style="{{ $td }}">වෙනත් ලැබීම්/ආදායම</td><td style="{{ $tdr }}">{{ $num(0) }}</td><td style="{{ $tdr }}"></td></tr>
+@forelse ($cr['loan_rows'] as $lr)
+<tr><td style="{{ $td }}color:#444;">{{ $lr['description'] }}</td><td style="{{ $tdr }}">{{ $lr['received'] !== null ? $num($lr['received']) : '' }}</td><td style="{{ $tdr }}">{{ $lr['paid'] !== null ? $num($lr['paid']) : '' }}</td></tr>
+@empty
+<tr><td style="{{ $td }}text-align:center;color:#777;" colspan="3">ණය වාර්තා නැත · No loan entries</td></tr>
+@endforelse
+<tr><td style="{{ $tot }}">එකතුවන් · Totals</td><td style="{{ $totr }}">{{ $num($cr['total_received']) }}</td><td style="{{ $totr }}">{{ $num($cr['total_paid']) }}</td></tr>
+</table>
+<table role="presentation" style="{{ $tbl }}margin-top:10px;">
+<tr>
+<td style="width:33.33%;padding:6px 6px 6px 0;vertical-align:top;"><div style="{{ $card }}padding:12px;background:#0a6b28;border-color:#0a6b28;"><div style="font-size:12px;color:#d7eedd;">ඇතැති මුදල · Cash in hand</div><div style="font-size:19px;font-weight:700;color:#fff;margin-top:4px;">{{ $rs($cr['cash_in_hand']) }}</div></div></td>
+<td style="width:33.33%;padding:6px;vertical-align:top;"><div style="{{ $card }}padding:12px;"><div style="font-size:12px;color:#6b6b6b;">කුලී මුදල අඩු නොකර ඇතැති මුදල</div><div style="font-size:19px;font-weight:700;color:#0a3d1c;margin-top:4px;">{{ $rs($cr['cash_in_hand_less_kuliya']) }}</div></div></td>
+<td style="width:33.33%;padding:6px 0 6px 6px;vertical-align:top;"><div style="{{ $card }}padding:12px;"><div style="font-size:12px;color:#6b6b6b;">මුළු කොමිස් ආදායම · Commission</div><div style="font-size:19px;font-weight:700;color:#0a3d1c;margin-top:4px;">{{ $rs($cr['commission']) }}</div></div></td>
+</tr>
+</table>
+<table style="{{ $tbl }}margin-top:6px;">
+<tr><td style="{{ $td }}">මුළු හානිය · Damages</td><td style="{{ $tdr }}color:#c40000;">{{ $num($cr['total_damages']) }}</td><td style="{{ $td }}">මුළු විකිණුම් ප්‍රමාණය · Qty sold</td><td style="{{ $tdr }}">{{ $num($cr['total_qty_sold']) }} kg</td></tr>
+<tr><td style="{{ $td }}">අද දින පරණ නය · Old loans</td><td style="{{ $tdr }}">{{ $num($cr['total_old_loans']) }}</td><td style="{{ $td }}">අද දින නය ගැනීම · Loans today</td><td style="{{ $tdr }}">{{ $num($cr['total_today_loans']) }}</td></tr>
+<tr><td style="{{ $td }}">පළමු බිල · First bill</td><td style="{{ $tdr }}">{{ $cr['first_bill_time'] }} <span style="color:#777;">(#{{ $cr['first_bill_no'] }})</span></td><td style="{{ $td }}">අවසන් බිල · Last bill</td><td style="{{ $tdr }}">{{ $cr['last_bill_time'] }} <span style="color:#777;">(#{{ $cr['last_bill_no'] }})</span></td></tr>
+<tr><td style="{{ $td }}">මුළු මුද්‍රිත බිල්පත් · Bills printed</td><td style="{{ $tdr }}">{{ $cr['total_bills_printed'] }}</td><td style="{{ $td }}"></td><td style="{{ $tdr }}"></td></tr>
+</table>
+@endif
+
+{{-- ================= SALES ADJUSTMENTS (DETAILED) ================= --}}
+@php
+    $ar = $reportData['adjustment_report'];
+    $as = $ar['summary'];
+    $labels = \App\Support\DayEndReports::fieldLabels();
+    $fmtField = fn ($f, $v) => \App\Support\DayEndReports::isNumeric($f) ? $num($v, $f === 'packs' ? 0 : 2) : ($v === null || $v === '' ? '-' : $v);
+    $signed = fn ($n) => ($n > 0 ? '+' : ($n < 0 ? '−' : '')) . number_format(abs((float) $n), 2);
+@endphp
+<h2 style="{{ $h2 }}">📝 Sales Adjustments · සංශෝධන වාර්තාව <span style="font-size:12px;color:#777;font-weight:400;">({{ $reportData['adjustmentDate'] }})</span></h2>
+@if ($as['total'] === 0)
+<div style="background:#e6f4ea;border-left:5px solid #0a6b28;border-radius:8px;padding:14px 16px;font-size:14px;color:#0a3d1c;">✅ <strong>No printed bills were changed or deleted today.</strong> · අද මුද්‍රිත බිල්පත් කිසිවක් වෙනස් කර හෝ මකා නැත.</div>
+@else
+<div style="background:#fff4e0;border-left:5px solid #b26a00;border-radius:8px;padding:12px 16px;font-size:14px;color:#5a3700;line-height:1.6;">
+⚠️ <strong>{{ $as['total'] }}</strong> change(s) to printed bills: <strong>{{ $as['edits'] }}</strong> edited, <strong>{{ $as['deletes'] }}</strong> deleted, across <strong>{{ $as['bills'] }}</strong> bill(s) and {{ $as['customers'] }} customer(s).
+</div>
+<table role="presentation" style="{{ $tbl }}margin-top:10px;">
+<tr>
+@foreach ([
+    ['Net change to bills', $signed($as['net_change']), $as['net_change'] < 0 ? '#c40000' : '#0a6b28'],
+    ['Value deleted', $num($as['value_deleted']), $as['value_deleted'] > 0 ? '#c40000' : '#0a3d1c'],
+    ['Value reduced by edits', $num(max(0, $as['value_decreased'] - $as['value_deleted'])), '#b26a00'],
+    ['Value increased', $num($as['value_increased']), '#0a6b28'],
+] as $k)
+<td style="width:25%;padding:4px;vertical-align:top;"><div style="{{ $card }}padding:10px;"><div style="font-size:11px;color:#6b6b6b;">{{ $k[0] }}</div><div style="font-size:16px;font-weight:700;color:{{ $k[2] }};margin-top:3px;">{{ $k[1] }}</div></div></td>
+@endforeach
+</tr>
+</table>
+<div style="font-size:12px;color:#555;margin:6px 0 4px;">Price changed: <strong>{{ $as['price_changes'] }}</strong> · Weight changed: <strong>{{ $as['weight_changes'] }}</strong> · Customer changed: <strong>{{ $as['customer_changes'] }}</strong></div>
+
+@foreach ($ar['changes'] as $n => $ch)
+@php
+    $isDel = $ch['type'] === 'deleted';
+    $badge = $isDel ? ['DELETED · මකා දැමූ', '#c40000', '#fdecec'] : ($ch['type'] === 'updated' ? ['EDITED · වෙනස් කළ', '#b26a00', '#fff4e0'] : ['ORIGINAL ONLY', '#555', '#f0f0f0']);
+@endphp
+<table style="{{ $tbl }}margin-top:14px;border:1px solid {{ $badge[1] }}33;">
+<tr><td colspan="4" style="background:{{ $badge[2] }};padding:9px 10px;font-size:13px;border-bottom:1px solid {{ $badge[1] }}33;">
+<span style="background:{{ $badge[1] }};color:#fff;border-radius:4px;padding:2px 7px;font-size:11px;font-weight:700;">{{ $badge[0] }}</span>
+&nbsp;<strong>#{{ $n + 1 }} · Bill {{ $ch['bill_no'] ?: 'N/A' }}</strong> · {{ $ch['customer_code'] }} · {{ $ch['item_name'] }}
+<div style="font-size:11px;color:#666;margin-top:4px;">Entered: {{ $ch['entered_at'] ?? '-' }} &nbsp;·&nbsp; Changed: {{ $ch['changed_at'] ?? '-' }}@if($ch['minutes_after_entry'] !== null && $ch['minutes_after_entry'] >= 0) &nbsp;·&nbsp; <strong>{{ $ch['minutes_after_entry'] >= 60 ? floor($ch['minutes_after_entry'] / 60) . 'h ' . ($ch['minutes_after_entry'] % 60) . 'm' : $ch['minutes_after_entry'] . ' min' }} after entry</strong>@endif</div>
+</td></tr>
+<tr><th style="{{ $th }}background:#555;">Field</th><th style="{{ $thr }}background:#555;">Before · පෙර</th><th style="{{ $thr }}background:#555;">After · පසු</th><th style="{{ $thr }}background:#555;">Change</th></tr>
+@foreach ($labels as $field => $label)
+@php
+    $bv = $ch['before'][$field] ?? null;
+    $av = $isDel ? null : ($ch['after'][$field] ?? null);
+    $isChanged = $isDel || in_array($field, $ch['changed'], true);
+    $diff = (!$isDel && $isChanged && \App\Support\DayEndReports::isNumeric($field) && $ch['before'] && $ch['after']) ? (float) $av - (float) $bv : null;
+@endphp
+<tr style="{{ $isChanged && !$isDel ? 'background:#fffbe6;' : '' }}">
+<td style="{{ $td }}{{ $isChanged && !$isDel ? 'font-weight:700;' : 'color:#666;' }}">{{ $label }}</td>
+<td style="{{ $tdr }}{{ $isDel ? 'text-decoration:line-through;color:#c40000;' : '' }}">{{ $ch['before'] ? $fmtField($field, $bv) : '-' }}</td>
+<td style="{{ $tdr }}{{ $isChanged && !$isDel ? 'font-weight:700;color:#0a3d1c;' : '' }}">{{ $isDel ? '—' : ($ch['after'] ? $fmtField($field, $av) : '-') }}</td>
+<td style="{{ $tdr }}color:{{ $diff !== null && $diff < 0 ? '#c40000' : '#0a6b28' }};">{{ $diff !== null ? $signed($diff) : ($isChanged && !$isDel ? 'changed' : '') }}</td>
+</tr>
+@endforeach
+<tr><td style="{{ $tot }}background:{{ $badge[2] }};" colspan="3">Bill value impact · බිල් වටිනාකමට බලපෑම</td><td style="{{ $totr }}background:{{ $badge[2] }};color:{{ $ch['difference'] < 0 ? '#c40000' : '#0a6b28' }};">{{ $signed($ch['difference']) }}</td></tr>
+</table>
+@endforeach
+@endif
+
 {{-- ================= TREND ================= --}}
 @if (count($c['trend']) > 0)
 <h2 style="{{ $h2 }}">📈 Sales Trend · විකුණුම් ප්‍රවණතාව</h2>
@@ -160,8 +261,21 @@
 <tr><td style="{{ $tot }}">මුළු එකතුව</td><td style="{{ $totr }}">{{ $num($reportData['totals']['total_weight']) }}</td><td style="{{ $totr }}">{{ $num($reportData['totals']['total_packs'], 0) }}</td><td style="{{ $totr }}">{{ $num($reportData['totals']['total_pack_cost']) }}</td><td style="{{ $totr }}">{{ $num($reportData['totals']['total_net_total']) }}</td></tr>
 </table>
 
-{{-- ================= 2. CUSTOMER → BILL → ITEMS ================= --}}
-<h2 style="{{ $h2 }}">2. විකුණුම් සාරාංශය · Customer → Bill → Items</h2>
+{{-- ================= 2. SUPPLIER REPORT ================= --}}
+<h2 style="{{ $h2 }}">2. සැපයුම්කරු අනුව වාර්තාව · Supplier Report</h2>
+@foreach ($reportData['supplier_report'] as $supplierCode => $records)
+<div style="background:#f5f8f6;border-left:4px solid #004d00;padding:8px 12px;margin:14px 0 6px;font-size:14px;"><strong>සැපයුම්කරු: {{ $supplierCode ?: 'N/A' }}</strong></div>
+<table style="{{ $tbl }}">
+<tr><th style="{{ $th }}">අයිතමය</th><th style="{{ $th }}">ගනුදෙනුකරු</th><th style="{{ $thr }}">බර</th><th style="{{ $thr }}">මිල</th><th style="{{ $thr }}">එකතුව</th><th style="{{ $thr }}">ලාභ</th></tr>
+@foreach ($records as $row)
+<tr><td style="{{ $td }}">{{ $row->item_name }}</td><td style="{{ $td }}">{{ $row->customer_code }}</td><td style="{{ $tdr }}">{{ $num($row->SupplierWeight ?: $row->weight) }}</td><td style="{{ $tdr }}">{{ $num($row->SupplierPricePerKg) }}</td><td style="{{ $tdr }}">{{ $num($row->SupplierTotal) }}</td><td style="{{ $tdr }}">{{ $num($row->profit) }}</td></tr>
+@endforeach
+<tr><td style="{{ $tot }}" colspan="2">උප එකතුව</td><td style="{{ $totr }}">{{ $num($records->sum(fn ($r) => (float) ($r->SupplierWeight ?: $r->weight))) }}</td><td style="{{ $totr }}"></td><td style="{{ $totr }}">{{ $num($records->sum('SupplierTotal')) }}</td><td style="{{ $totr }}">{{ $num($records->sum('profit')) }}</td></tr>
+</table>
+@endforeach
+
+{{-- ================= 3. CUSTOMER → BILL → ITEMS ================= --}}
+<h2 style="{{ $h2 }}">3. විකුණුම් සාරාංශය · Customer → Bill → Items</h2>
 @foreach ($reportData['grouped_sales'] as $customerCode => $bills)
 <div style="background:#f5f8f6;border-left:4px solid #0a6b28;padding:8px 12px;margin:14px 0 6px;font-size:14px;">
     <strong>පාරිභෝගික: {{ $customerCode ?: 'N/A' }}</strong>
@@ -180,34 +294,9 @@
 @endforeach
 @endforeach
 
-{{-- ================= 3. SUPPLIER REPORT ================= --}}
-<h2 style="{{ $h2 }}">3. සැපයුම්කරු අනුව වාර්තාව · Supplier Report</h2>
-@foreach ($reportData['supplier_report'] as $supplierCode => $records)
-<div style="background:#f5f8f6;border-left:4px solid #004d00;padding:8px 12px;margin:14px 0 6px;font-size:14px;"><strong>සැපයුම්කරු: {{ $supplierCode ?: 'N/A' }}</strong></div>
-<table style="{{ $tbl }}">
-<tr><th style="{{ $th }}">අයිතමය</th><th style="{{ $th }}">ගනුදෙනුකරු</th><th style="{{ $thr }}">බර</th><th style="{{ $thr }}">මිල</th><th style="{{ $thr }}">එකතුව</th><th style="{{ $thr }}">ලාභ</th></tr>
-@foreach ($records as $row)
-<tr><td style="{{ $td }}">{{ $row->item_name }}</td><td style="{{ $td }}">{{ $row->customer_code }}</td><td style="{{ $tdr }}">{{ $num($row->SupplierWeight ?: $row->weight) }}</td><td style="{{ $tdr }}">{{ $num($row->SupplierPricePerKg) }}</td><td style="{{ $tdr }}">{{ $num($row->SupplierTotal) }}</td><td style="{{ $tdr }}">{{ $num($row->profit) }}</td></tr>
-@endforeach
-<tr><td style="{{ $tot }}" colspan="2">උප එකතුව</td><td style="{{ $totr }}">{{ $num($records->sum(fn ($r) => (float) ($r->SupplierWeight ?: $r->weight))) }}</td><td style="{{ $totr }}"></td><td style="{{ $totr }}">{{ $num($records->sum('SupplierTotal')) }}</td><td style="{{ $totr }}">{{ $num($records->sum('profit')) }}</td></tr>
-</table>
-@endforeach
-
-{{-- ================= 4. ADJUSTMENTS ================= --}}
-<h2 style="{{ $h2 }}">4. සංශෝධන වාර්තා · Adjustment Logs <span style="font-size:12px;color:#777;font-weight:400;">({{ $reportData['adjustmentDate'] }})</span></h2>
-<table style="{{ $tbl }}">
-<tr><th style="{{ $th }}">කේතය</th><th style="{{ $th }}">අයිතමය</th><th style="{{ $thr }}">බර</th><th style="{{ $thr }}">මිල</th><th style="{{ $thr }}">මලු</th><th style="{{ $th }}">ස්ථානය</th></tr>
-@forelse ($reportData['adjustments'] as $adj)
-@php $statusColor = $adj->type === 'original' ? '#0a6b28' : ($adj->type === 'updated' ? '#c1a000' : '#c40000'); @endphp
-<tr><td style="{{ $td }}">{{ $adj->code }}</td><td style="{{ $td }}">{{ $adj->item_name }}</td><td style="{{ $tdr }}">{{ $adj->weight }}</td><td style="{{ $tdr }}">{{ $num($adj->price_per_kg) }}</td><td style="{{ $tdr }}">{{ $adj->packs }}</td><td style="{{ $td }}color:{{ $statusColor }};font-weight:700;">{{ strtoupper($adj->type) }}</td></tr>
-@empty
-<tr><td style="{{ $td }}text-align:center;color:#777;" colspan="6">✅ සංශෝධන නොමැත · No adjustments</td></tr>
-@endforelse
-</table>
-
 {{-- ================= FOOTER ================= --}}
 <div style="margin-top:30px;padding:16px;background:#f5f8f6;border-radius:8px;font-size:13px;color:#555;line-height:1.6;">
-    📎 Every sale line of the day ({{ $reportData['totalRecordsMoved'] }} records) is attached as a CSV file that opens in Excel.<br>
+    📎 Attached (open in Excel): every sale line of the day ({{ $reportData['totalRecordsMoved'] }} records)@if(($reportData['adjustment_report']['summary']['total'] ?? 0) > 0) and every sales adjustment @endif.<br>
     All {{ $reportData['totalRecordsMoved'] }} records have been moved to sales history and the day is closed.
 </div>
 <div style="margin-top:18px;font-size:14px;color:#2b2b2b;">

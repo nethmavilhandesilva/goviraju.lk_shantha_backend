@@ -49,17 +49,63 @@ class DayEndWeightReportMail extends Mailable
     /** Every sale line of the day as a CSV, so the full detail opens in Excel. */
     public function attachments(): array
     {
+        $date = $this->reportData['processLogDate'] ?? now()->toDateString();
+        $attachments = [];
+
         $sales = $this->reportData['raw_sales'] ?? collect();
-        if (count($sales) === 0) {
-            return [];
+        if (count($sales) > 0) {
+            $attachments[] = Attachment::fromData(fn () => $this->salesCsv($sales), "sales-{$date}.csv")
+                ->withMime('text/csv');
         }
 
-        $date = $this->reportData['processLogDate'] ?? now()->toDateString();
+        $changes = $this->reportData['adjustment_report']['changes'] ?? [];
+        if (count($changes) > 0) {
+            $attachments[] = Attachment::fromData(fn () => $this->adjustmentsCsv($changes), "sales-adjustments-{$date}.csv")
+                ->withMime('text/csv');
+        }
 
-        return [
-            Attachment::fromData(fn () => $this->salesCsv($sales), "sales-{$date}.csv")
-                ->withMime('text/csv'),
-        ];
+        return $attachments;
+    }
+
+    /** One row per change: before and after side by side. */
+    private function adjustmentsCsv(array $changes): string
+    {
+        $fields = array_keys(\App\Support\DayEndReports::fieldLabels());
+        $header = ['#', 'Type', 'Bill No', 'Entered At', 'Changed At', 'Minutes After Entry'];
+        foreach ($fields as $f) {
+            $header[] = "Before {$f}";
+            $header[] = "After {$f}";
+        }
+        $header[] = 'Changed Fields';
+        $header[] = 'Bill Value Impact';
+
+        $rows = [$header];
+        foreach ($changes as $i => $c) {
+            $row = [$i + 1, $c['type'], $c['bill_no'], $c['entered_at'], $c['changed_at'], $c['minutes_after_entry']];
+            foreach ($fields as $f) {
+                $row[] = $c['before'][$f] ?? '';
+                $row[] = $c['after'][$f] ?? '';
+            }
+            $row[] = implode(', ', $c['changed']);
+            $row[] = round($c['difference'], 2);
+            $rows[] = $row;
+        }
+
+        return $this->toCsv($rows);
+    }
+
+    private function toCsv(array $rows): string
+    {
+        $out = fopen('php://temp', 'r+');
+        fwrite($out, "\xEF\xBB\xBF");
+        foreach ($rows as $row) {
+            fputcsv($out, $row);
+        }
+        rewind($out);
+        $csv = stream_get_contents($out);
+        fclose($out);
+
+        return $csv;
     }
 
     private function salesCsv($sales): string
