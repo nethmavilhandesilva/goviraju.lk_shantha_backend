@@ -24,6 +24,7 @@ use App\Models\Setting;
 // AUTH
 Route::post('/register', [AuthController::class, 'register']);
 Route::post('/login', [AuthController::class, 'login']);
+Route::get('/login/nonce', [AuthController::class, 'loginNonce']);
 
 // PUBLIC COMMISSION ITEM OPTIONS
 Route::get('/items/options', [CommissionController::class, 'getItemOptions']);

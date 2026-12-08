@@ -6,6 +6,9 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Validation\ValidationException;
 use App\Models\User;
+use App\Support\DeviceSignature;
+use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Str;
 
 class AuthController extends Controller
 {
@@ -46,6 +49,9 @@ class AuthController extends Controller
         'user_id'  => 'required|string',
         'password' => 'required|string',
         'password2' => 'nullable|string',
+        'nonce' => 'nullable|string|max:100',
+        'device_key' => 'nullable|string|max:400',
+        'device_signature' => 'nullable|string|max:200',
     ]);
 
     $user = User::where('user_id', $request->user_id)->first();
@@ -64,6 +70,11 @@ class AuthController extends Controller
         ]);
     }
 
+    // Device-locked account: the login must be signed by the device it is registered to
+    if ($user->device_locked) {
+        $this->checkDevice($request, $user);
+    }
+
     // Update IP or login info
     $user->update(['ip_address' => $request->ip()]);
 
@@ -80,4 +91,42 @@ class AuthController extends Controller
     ]);
 }
 
+    /** One-time login challenge (valid 5 minutes, usable once) for device-locked accounts. */
+    public function loginNonce()
+    {
+        $nonce = Str::random(40);
+        Cache::put("login_nonce:{$nonce}", true, now()->addMinutes(5));
+
+        return response()->json(['nonce' => $nonce]);
+    }
+
+    /**
+     * The request must carry a fresh challenge signed with the device's private key. The first
+     * successful login after locking registers that device (and signs out every other session);
+     * after that only the same device key is accepted.
+     */
+    private function checkDevice(Request $request, User $user): void
+    {
+        $refuse = fn () => throw ValidationException::withMessages([
+            'user_id' => ['This account can only be used on its registered computer.'],
+        ]);
+
+        $nonce = (string) $request->input('nonce');
+        $key = (string) $request->input('device_key');
+        $signature = (string) $request->input('device_signature');
+
+        if ($nonce === '' || $key === '' || $signature === '' || !Cache::pull("login_nonce:{$nonce}")) {
+            $refuse();
+        }
+        if (!DeviceSignature::verify($key, "{$user->user_id}|{$nonce}", $signature)) {
+            $refuse();
+        }
+
+        if (empty($user->device_public_key)) {
+            $user->forceFill(['device_public_key' => $key, 'device_registered_at' => now()])->save();
+            $user->tokens()->delete(); // sessions opened on other devices before the lock end now
+        } elseif (!hash_equals($user->device_public_key, $key)) {
+            $refuse();
+        }
+    }
 }
