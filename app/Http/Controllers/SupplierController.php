@@ -291,9 +291,34 @@ public function generateFSeriesBill(): JsonResponse
             ], 500);
         }
     }
-    public function getProfitBySupplier()
+    public function getProfitBySupplier(Request $request)
     {
         try {
+            // Open day: sales. A date range (start_date / end_date, Y-m-d): those days' records,
+            // from sales history (past days) and sales (the open day).
+            $from = $request->query('start_date');
+            $to = $request->query('end_date');
+            $valid = fn ($d) => is_string($d) && preg_match('/^\d{4}-\d{2}-\d{2}$/', $d);
+            if ($valid($from) && $valid($to)) {
+                if ($from > $to) {
+                    [$from, $to] = [$to, $from];
+                }
+                $rows = collect([Sale::class, \App\Models\SalesHistory::class])->flatMap(fn ($model) => $model::whereBetween('Date', [$from, $to])
+                    ->select('supplier_code')
+                    ->selectRaw('SUM(profit) as total_profit')
+                    ->selectRaw('SUM(COALESCE(Kuliya, 0)) as total_kuliya')
+                    ->groupBy('supplier_code')
+                    ->get());
+
+                $profitReport = $rows->groupBy('supplier_code')->map(fn ($g, $code) => [
+                    'supplier_code' => $g->first()->supplier_code,
+                    'total_profit' => round($g->sum(fn ($r) => (float) $r->total_profit), 2),
+                    'total_kuliya' => round($g->sum(fn ($r) => (float) $r->total_kuliya), 2),
+                ])->sortByDesc('total_profit')->values();
+
+                return response()->json($profitReport);
+            }
+
             // Eloquent/Query Builder aggregation:
             // SELECT supplier_code, SUM(profit) AS total_profit FROM sales GROUP BY supplier_code
             $profitReport = Sale::select('supplier_code')
