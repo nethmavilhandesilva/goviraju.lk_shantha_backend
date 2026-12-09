@@ -120,6 +120,7 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::get('/grn-codes', [ReportController::class, 'fetchGrnCodes']);
     Route::get('/grn-report', [ReportController::class, 'grnReport2']);
     Route::get('/financial-report', [ReportController2::class, 'getFinancialData']);
+    Route::post('/financial-report/opening-cash', [ReportController2::class, 'saveOpeningCash']);
     // routes/api.php
     Route::get('/settings', function () {
         // We fetch the first record. 

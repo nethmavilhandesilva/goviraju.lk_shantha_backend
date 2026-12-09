@@ -1376,8 +1376,12 @@ private function calculateKuliya($itemCode, $itemName, $weight, $packs = 0)
         $summary = \App\Support\DayEndSummary::build($allSales, $processLogDate);
 
         // 7️⃣ Day end cash report (same figures as the financial report screen).
-        // The drawer cash is typed on that screen and sent along by the frontend.
-        $openingCash = is_numeric($request->input('opening_cash')) ? (float) $request->input('opening_cash') : null;
+        // The drawer cash is typed on that screen and saved on the server for the working day;
+        // the value sent by the browser is only used if none was saved.
+        $openingCash = \App\Http\Controllers\ReportController2::savedOpeningCash();
+        if ($openingCash === null && is_numeric($request->input('opening_cash'))) {
+            $openingCash = (float) $request->input('opening_cash');
+        }
         try {
             $cashReport = \App\Support\DayEndReports::cash(
                 app(\App\Http\Controllers\ReportController2::class)->financialData(),

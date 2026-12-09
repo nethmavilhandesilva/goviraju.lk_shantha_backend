@@ -26,9 +26,13 @@ class ReportController2 extends Controller
             [$from, $to] = [$to, $from];
         }
 
+        $data = $this->financialData($from, $to);
+        // Drawer cash saved for the open working day (null = not entered yet)
+        $data['openingCash'] = $from ? null : self::savedOpeningCash();
+
         return response()->json([
             'success' => true,
-            'data' => $this->financialData($from, $to),
+            'data' => $data,
         ]);
     } catch (\Exception $e) {
         return response()->json([
@@ -36,6 +40,36 @@ class ReportController2 extends Controller
             'message' => 'Error generating financial report: ' . $e->getMessage()
         ], 500);
     }
+}
+
+/** The open working day (Y-m-d), as set by "start day". */
+public static function workingDate(): string
+{
+    $row = Setting::where('key', 'last_day_started_date')->first();
+    return $row && $row->value ? Carbon::parse($row->value)->format('Y-m-d') : Carbon::now()->format('Y-m-d');
+}
+
+/** Drawer cash saved for the open working day, or null when none was entered. */
+public static function savedOpeningCash(): ?float
+{
+    if (!\Illuminate\Support\Facades\Schema::hasTable('day_opening_cash')) {
+        return null;
+    }
+    $amount = DB::table('day_opening_cash')->where('date', self::workingDate())->value('amount');
+    return $amount === null ? null : (float) $amount;
+}
+
+/** Save the drawer cash typed on the report for the open working day. */
+public function saveOpeningCash(Request $request)
+{
+    $validated = $request->validate(['amount' => 'required|numeric']);
+    $date = self::workingDate();
+    DB::table('day_opening_cash')->updateOrInsert(
+        ['date' => $date],
+        ['amount' => (float) $validated['amount'], 'updated_at' => now(), 'created_at' => now()]
+    );
+
+    return response()->json(['success' => true, 'date' => $date, 'amount' => (float) $validated['amount']]);
 }
 
 /**
