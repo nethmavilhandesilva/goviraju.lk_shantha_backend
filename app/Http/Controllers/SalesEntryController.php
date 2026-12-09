@@ -1063,8 +1063,10 @@ private function calculateKuliya($itemCode, $itemName, $weight, $packs = 0)
             $settingDate = Setting::value('value') ?? now();
             $formattedDate = Carbon::parse($settingDate)->format('Y-m-d');
 
-            // Check if the bill was printed to handle adjustments and SMS
-            if ($sale->bill_printed === 'Y') {
+            // Log (and SMS) the deletion when the customer bill OR the supplier bill was printed
+            $customerBillPrinted = $sale->bill_printed === 'Y';
+            $supplierBillPrinted = $sale->supplier_bill_printed === 'Y';
+            if ($customerBillPrinted || $supplierBillPrinted) {
 
                 // --- A. Log to Salesadjustment Table ---
                 $adjustmentData = [
@@ -1080,6 +1082,7 @@ private function calculateKuliya($itemCode, $itemName, $weight, $packs = 0)
                     'bill_no' => $sale->bill_no,
                     'original_created_at' => $sale->created_at,
                     'Date' => $formattedDate,
+                    'supplier_bill_no' => $supplierBillPrinted ? ($sale->supplier_bill_no ?: 'Y') : null,
                 ];
 
                 Salesadjustment::create($adjustmentData + ['type' => 'original']);
@@ -1090,7 +1093,8 @@ private function calculateKuliya($itemCode, $itemName, $weight, $packs = 0)
                     $adminPhone = '94702758908';
                     $now = now()->format('Y-m-d H:i');
 
-                    $messageBody = "❌ PRINTED SALE DELETED\n" .
+                    $messageBody = ($customerBillPrinted ? "❌ PRINTED SALE DELETED\n" : "❌ SALE DELETED (SUPPLIER BILL PRINTED)\n") .
+                        ($supplierBillPrinted ? "Supplier: {$sale->supplier_code}, Supplier bill: " . ($sale->supplier_bill_no ?: 'N/A') . "\n" : '') .
                         "Time: {$now}\n" .
                         "Bill: " . ($sale->bill_no ?? 'N/A') . "\n" .
                         "Cust: {$sale->customer_code}\n" .
