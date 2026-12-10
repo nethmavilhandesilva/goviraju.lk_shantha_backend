@@ -829,28 +829,33 @@ class SalesEntryController extends Controller
                 ? (float) $validatedData['kuliya']
                 : $this->calculateKuliya($validatedData['item_code'], $validatedData['item_name'], $incomingNetWeight, (int) $validatedData['packs']);
 
-            // --- 5. Track Original for Adjustment Logs (Only if Printed) ---
-            if ($originalData['bill_printed'] === 'Y') {
-                Salesadjustment::create([
-                    'customer_code' => $originalData['customer_code'],
-                    'supplier_code' => $originalData['supplier_code'] ?? null,
-                    'code' => $originalData['item_code'],
-                    'item_code' => $originalData['item_code'],
-                    'item_name' => $originalData['item_name'],
-                    'weight' => $originalData['weight'],
-                    'price_per_kg' => $originalData['price_per_kg'],
-                    'pack_due' => $originalData['pack_due'] ?? 0,
-                    'total' => $originalData['total'],
-                    'packs' => $originalData['packs'],
-                    'bill_no' => $originalData['bill_no'],
-                    'user_id' => 'c11',
-                    'type' => 'original',
-                    'original_created_at' => \Carbon\Carbon::parse($sale->Date)
-                        ->setTimeFrom(\Carbon\Carbon::parse($sale->created_at))
-                        ->format('Y-m-d H:i:s'),
-                    'original_updated_at' => $sale->updated_at,
-                    'Date' => $formattedDate,
-                ]);
+            // --- 5. Track Original for Adjustment Logs ---
+            // Customer bill printed: every save is logged (as before).
+            // Only the supplier bill printed: logged when anything changed, even just the kuliya.
+            $customerBillPrinted = ($originalData['bill_printed'] ?? null) === 'Y';
+            $supplierBillPrinted = ($originalData['supplier_bill_printed'] ?? null) === 'Y';
+            $supplierBillNo = $supplierBillPrinted ? ($originalData['supplier_bill_no'] ?: 'Y') : null;
+            $originalAdjustment = [
+                'customer_code' => $originalData['customer_code'],
+                'supplier_code' => $originalData['supplier_code'] ?? null,
+                'code' => $originalData['item_code'],
+                'item_code' => $originalData['item_code'],
+                'item_name' => $originalData['item_name'],
+                'weight' => $originalData['weight'],
+                'price_per_kg' => $originalData['price_per_kg'],
+                'total' => $originalData['total'],
+                'packs' => $originalData['packs'],
+                'kuliya' => $originalData['Kuliya'] ?? null,
+                'bill_no' => $originalData['bill_no'],
+                'supplier_bill_no' => $supplierBillNo,
+                'type' => 'original',
+                'original_created_at' => \Carbon\Carbon::parse($sale->Date)
+                    ->setTimeFrom(\Carbon\Carbon::parse($sale->created_at))
+                    ->format('Y-m-d H:i:s'),
+                'Date' => $formattedDate,
+            ];
+            if ($customerBillPrinted) {
+                Salesadjustment::create($originalAdjustment);
             }
 
             // --- 6. Update Main Sale Record ---
@@ -934,9 +939,9 @@ class SalesEntryController extends Controller
             // --- 8. Finalize Adjustments & Stock ---
             $this->updateGrnRemainingStock($validatedData['item_code']);
 
-            if ($originalData['bill_printed'] === 'Y') {
+            if ($customerBillPrinted || $supplierBillPrinted) {
                 $newData = $sale->fresh();
-                Salesadjustment::create([
+                $updatedAdjustment = [
                     'customer_code' => $newData['customer_code'],
                     'supplier_code' => $newData['supplier_code'] ?? null,
                     'code' => $newData['item_code'],
@@ -944,18 +949,30 @@ class SalesEntryController extends Controller
                     'item_name' => $newData['item_name'],
                     'weight' => $newData['weight'],
                     'price_per_kg' => $newData['price_per_kg'],
-                    'pack_due' => $newData['pack_due'] ?? 0,
                     'total' => $newData['total'],
                     'packs' => $newData['packs'],
+                    'kuliya' => $newData['Kuliya'] ?? null,
                     'bill_no' => $newData['bill_no'],
-                    'user_id' => 'c11',
+                    'supplier_bill_no' => $supplierBillNo,
                     'type' => 'updated',
-                    'original_created_at' => \Carbon\Carbon::parse($sale->Date)
-                        ->setTimeFrom(\Carbon\Carbon::parse($sale->created_at))
-                        ->format('Y-m-d H:i:s'),
-                    'original_updated_at' => $sale->updated_at,
+                    'original_created_at' => $originalAdjustment['original_created_at'],
                     'Date' => $formattedDate,
-                ]);
+                ];
+
+                $changed = false;
+                foreach (['customer_code', 'supplier_code', 'item_code', 'bill_no'] as $f) {
+                    if (trim((string) $originalAdjustment[$f]) !== trim((string) $updatedAdjustment[$f])) $changed = true;
+                }
+                foreach (['weight', 'price_per_kg', 'packs', 'total', 'kuliya'] as $f) {
+                    if (abs((float) $originalAdjustment[$f] - (float) $updatedAdjustment[$f]) >= 0.005) $changed = true;
+                }
+
+                if ($customerBillPrinted) {
+                    Salesadjustment::create($updatedAdjustment);
+                } elseif ($changed) {
+                    Salesadjustment::create($originalAdjustment);
+                    Salesadjustment::create($updatedAdjustment);
+                }
             }
 
             DB::commit();
@@ -1083,6 +1100,7 @@ private function calculateKuliya($itemCode, $itemName, $weight, $packs = 0)
                     'original_created_at' => $sale->created_at,
                     'Date' => $formattedDate,
                     'supplier_bill_no' => $supplierBillPrinted ? ($sale->supplier_bill_no ?: 'Y') : null,
+                    'kuliya' => $sale->Kuliya,
                 ];
 
                 Salesadjustment::create($adjustmentData + ['type' => 'original']);

@@ -24,6 +24,7 @@ class Salesadjustment extends Model
         'original_created_at',
          'Date',
         'supplier_bill_no',
+        'kuliya',
     ];
       // Cast the original_created_at and original_updated_at to Carbon
     protected $casts = [

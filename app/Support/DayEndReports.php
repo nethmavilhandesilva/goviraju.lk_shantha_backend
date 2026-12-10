@@ -71,9 +71,10 @@ class DayEndReports
         'price_per_kg' => 'Price/kg · මිල',
         'packs' => 'Packs · මලු',
         'total' => 'Total · එකතුව',
+        'kuliya' => 'Kuliya · කුලිය',
     ];
 
-    private const NUMERIC = ['weight', 'price_per_kg', 'packs', 'total'];
+    private const NUMERIC = ['weight', 'price_per_kg', 'packs', 'total', 'kuliya'];
 
     /**
      * Sales adjustments are logged in pairs when a printed bill is changed:
