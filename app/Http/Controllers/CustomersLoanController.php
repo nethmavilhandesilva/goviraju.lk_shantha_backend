@@ -16,6 +16,7 @@ use Mpdf\Config\FontVariables;
 use Maatwebsite\Excel\Facades\Excel;
 use App\Exports\LoanReportExport;
 use Illuminate\Http\JsonResponse; // Added import for JsonResponse
+use App\Services\LoanSmsService;
 
 class CustomersLoanController extends Controller
 {
@@ -148,6 +149,8 @@ class CustomersLoanController extends Controller
             'description' => 'nullable|string|max:255',
             'bill_no' => 'nullable|string|max:255',
             'cheque_no' => 'nullable|string|max:255',
+            'telephone_no' => 'nullable|string|max:30',
+            'send_sms' => 'nullable|boolean',
             'bank' => 'nullable|string|max:255',
             'cheque_date' => 'nullable|date',
             'wasted_code' => 'nullable|string',
@@ -281,8 +284,28 @@ class CustomersLoanController extends Controller
             $incomeExpense->save();
         }
 
+        // Loan given / settled: SMS to the customer or farmer (sent after the response)
+        $sms = null;
+        if (in_array($loanType, array_merge(LoanSmsService::CUSTOMER_TYPES, LoanSmsService::FARMER_TYPES), true)
+            && $request->boolean('send_sms', true)) {
+            try {
+                $smsService = app(LoanSmsService::class);
+                // A phone number typed on the loans page is saved for a customer / farmer that has none
+                $typedPhone = LoanSmsService::normalizePhone($validated['telephone_no'] ?? null);
+                if ($typedPhone && ($party = $smsService->partyOf($incomeExpense))) {
+                    [$model, , $currentPhone] = $party;
+                    if (!LoanSmsService::normalizePhone($currentPhone)) {
+                        $model->telephone_no = '0' . substr($typedPhone, 2);
+                        $model->save();
+                    }
+                }
+                $sms = $smsService->queueEntrySms($incomeExpense);
+            } catch (\Throwable $e) {
+                \Log::error('Loan SMS could not be queued: ' . $e->getMessage());
+            }
+        }
 
-       return response()->json([], 201);
+       return response()->json(['success' => true, 'sms' => $sms], 201);
     }
 
 
