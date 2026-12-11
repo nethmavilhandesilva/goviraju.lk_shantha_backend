@@ -121,6 +121,13 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::get('/grn-report', [ReportController::class, 'grnReport2']);
     Route::get('/financial-report', [ReportController2::class, 'getFinancialData']);
     Route::post('/financial-report/opening-cash', [ReportController2::class, 'saveOpeningCash']);
+
+    // Loan SMS (text.lk) on the loans page
+    Route::get('/loan-sms/settings', [\App\Http\Controllers\LoanSmsController::class, 'getSettings']);
+    Route::post('/loan-sms/settings', [\App\Http\Controllers\LoanSmsController::class, 'saveSettings']);
+    Route::get('/loan-sms/balance', [\App\Http\Controllers\LoanSmsController::class, 'balance']);
+    Route::get('/loan-sms/status', [\App\Http\Controllers\LoanSmsController::class, 'status']);
+    Route::post('/loan-sms/monthly', [\App\Http\Controllers\LoanSmsController::class, 'sendMonthly']);
     // routes/api.php
     Route::get('/settings', function () {
         // We fetch the first record. 

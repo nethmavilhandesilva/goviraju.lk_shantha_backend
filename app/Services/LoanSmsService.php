@@ -6,18 +6,21 @@ use App\Models\Customer;
 use App\Models\IncomeExpenses;
 use App\Models\Supplier;
 use Carbon\Carbon;
+use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Schema;
 
 /**
- * Loan SMS through text.lk (same messages as the scale system's loan SMS):
- * right after a loan is entered on the loans page, the customer / farmer gets an SMS:
- *   today / farmer_today = loan given, old / farmer_old = payment received,
- * with their loan balance. Only customers / farmers that exist in the database and have a
- * telephone number get one. Uses the text.lk credentials in .env (TEXTLK_SMS_API_KEY /
- * TEXTLK_SMS_SENDER_ID, as for the supplier bill SMS; falls back to TEXTLK_API_KEY / TEXTLK_SENDER_ID).
+ * Loan SMS through text.lk (same feature as the scale system's loan SMS):
+ *  - entry SMS: right after a loan is entered on the loans page
+ *    (today / farmer_today = loan given, old / farmer_old = payment received), with the balance
+ *  - monthly SMS: once a month, the loan balance of every customer that owes money
+ * Only customers / farmers that exist in the database and have a telephone number get one.
+ * Credentials: the text.lk token + sender ID saved on the loans page (📱 SMS → ⚙️ සැකසුම්, checked
+ * with text.lk, token kept encrypted). Until they are saved, the .env text.lk credentials are used.
  */
 class LoanSmsService
 {
@@ -30,21 +33,121 @@ class LoanSmsService
         return 'Asia/Colombo';
     }
 
-    private function apiKey(): string
+    /** @var object|false|null  null = not read yet, false = no settings row */
+    private static $settingsCache = null;
+
+    /** The saved text.lk settings row (sms_settings), or null */
+    public function settings(): ?object
     {
+        if (self::$settingsCache === null) {
+            $row = Schema::hasTable('sms_settings') ? DB::table('sms_settings')->orderBy('id')->first() : null;
+            self::$settingsCache = $row ?: false;
+        }
+        return self::$settingsCache ?: null;
+    }
+
+    public static function forgetSettings(): void
+    {
+        self::$settingsCache = null;
+    }
+
+    /** The saved (decrypted) token, or '' */
+    public function savedApiKey(): string
+    {
+        $s = $this->settings();
+        if (!$s || !$s->api_key) {
+            return '';
+        }
+        try {
+            return (string) Crypt::decryptString($s->api_key);
+        } catch (\Throwable $e) {
+            return '';
+        }
+    }
+
+    /** True while no settings were saved on the loans page: the .env credentials are used */
+    public function usingEnv(): bool
+    {
+        return !$this->settings();
+    }
+
+    public function apiKey(): string
+    {
+        if (!$this->usingEnv()) {
+            return $this->savedApiKey();
+        }
         return (string) (env('TEXTLK_SMS_API_KEY') ?: env('TEXTLK_API_KEY') ?: '');
     }
 
-    private function senderId(): string
+    public function senderId(): string
     {
+        if (!$this->usingEnv()) {
+            return (string) ($this->settings()->sender_id ?? '');
+        }
         return (string) (env('TEXTLK_SMS_SENDER_ID') ?: env('TEXTLK_SENDER_ID') ?: '');
     }
 
-    /** Loan SMS are sent only when text.lk credentials are set (and LOAN_SMS is not switched off) */
+    /** Loan SMS work with checked, saved settings (or, until then, the .env credentials) */
     public function enabled(): bool
     {
-        return filter_var(env('LOAN_SMS', true), FILTER_VALIDATE_BOOLEAN)
-            && $this->apiKey() !== '' && $this->senderId() !== '';
+        if (!filter_var(env('LOAN_SMS', true), FILTER_VALIDATE_BOOLEAN)) {
+            return false;
+        }
+        $s = $this->settings();
+        if ($s && (!$s->enabled || !$s->verified_at)) {
+            return false;
+        }
+        return $this->apiKey() !== '' && $this->senderId() !== '';
+    }
+
+    public function entryEnabled(): bool
+    {
+        return $this->enabled() && (bool) ($this->settings()->entry_sms ?? true);
+    }
+
+    public function monthlyEnabled(): bool
+    {
+        // monthly SMS start only after the settings were saved on the loans page
+        return $this->enabled() && !$this->usingEnv() && (bool) ($this->settings()->monthly_sms ?? true);
+    }
+
+    public function monthlyDay(): int
+    {
+        return max(1, min(28, (int) ($this->settings()->monthly_day ?? 1)));
+    }
+
+    /** Live text.lk account balance: ['ok' => bool, 'balance' => ?, 'message' => ...] */
+    public function liveBalance(): array
+    {
+        $key = $this->apiKey();
+        if ($key === '') {
+            return ['ok' => false, 'balance' => null, 'message' => 'text.lk විස්තර සකසා නැත'];
+        }
+        $r = self::checkCredentials($key);
+        return ['ok' => $r['ok'] === true, 'balance' => $r['balance'] ?? null, 'message' => $r['message']];
+    }
+
+    /**
+     * Checks a text.lk API key: ['ok' => true|false|null, 'message' => ..., 'balance' => ?]
+     * ok null = text.lk could not be reached / gave no clear answer.
+     */
+    public static function checkCredentials(string $apiKey): array
+    {
+        try {
+            $res = Http::timeout(15)->withToken($apiKey)->acceptJson()->get('https://app.text.lk/api/v3/balance');
+            $body = $res->json() ?? [];
+            if (in_array($res->status(), [401, 403], true)
+                || (($body['status'] ?? '') === 'error' && preg_match('/unauth|token|invalid|credential/i', (string) ($body['message'] ?? '')))) {
+                return ['ok' => false, 'message' => 'text.lk rejected the API token: ' . ($body['message'] ?? 'Unauthenticated')];
+            }
+            if ($res->successful() && ($body['status'] ?? 'success') !== 'error') {
+                $bal = $body['data']['remaining_balance'] ?? $body['data']['balance'] ?? $body['balance'] ?? null;
+                return ['ok' => true, 'message' => 'text.lk accepted the API token', 'balance' => $bal];
+            }
+            return ['ok' => null, 'message' => 'text.lk answered ' . $res->status() . ': ' . ($body['message'] ?? mb_substr($res->body(), 0, 120))];
+        } catch (\Throwable $e) {
+            return ['ok' => null, 'message' => 'Could not reach text.lk: ' . $e->getMessage()];
+        }
     }
 
     public function hasLogTable(): bool
@@ -95,9 +198,18 @@ class LoanSmsService
         return 'Rs. ' . number_format($v, 2);
     }
 
+    private const SI_MONTHS = [1 => 'ජනවාරි', 'පෙබරවාරි', 'මාර්තු', 'අප්‍රේල්', 'මැයි', 'ජූනි', 'ජූලි', 'අගෝස්තු', 'සැප්තැම්බර්', 'ඔක්තෝබර්', 'නොවැම්බර්', 'දෙසැම්බර්'];
+
+    /** Shop name at the end of the SMS: SMS settings, else ශාන්ත ට්‍රේඩර්ස් */
+    public function shopName(): string
+    {
+        $shop = trim((string) ($this->settings()->shop_name ?? ''));
+        return $shop !== '' ? $shop : trim((string) env('LOAN_SMS_SHOP_NAME', 'ශාන්ත ට්‍රේඩර්ස්'));
+    }
+
     private function footer(): string
     {
-        $shop = trim((string) env('LOAN_SMS_SHOP_NAME', 'ශාන්ත ට්‍රේඩර්ස්'));
+        $shop = $this->shopName();
         return 'ස්තූතියි' . ($shop !== '' ? " - {$shop}" : '');
     }
 
@@ -140,25 +252,37 @@ class LoanSmsService
         return implode("\n", $lines);
     }
 
+    /** Sinhala monthly loan balance SMS */
+    public function monthlyMessage(string $name, float $balance, Carbon $month): string
+    {
+        return implode("\n", [
+            "හිතවත් {$name},",
+            $month->year . ' ' . self::SI_MONTHS[$month->month] . ' මාසික ණය ප්‍රකාශය',
+            $this->balanceLine($balance),
+            self::PAY_NOTE,
+            $this->footer(),
+        ]);
+    }
+
     /** text.lk message type: Sinhala / Tamil text must go as unicode */
     public static function smsType(string $message): string
     {
         return preg_match('/[^\x00-\x7F]/', $message) ? 'unicode' : 'plain';
     }
 
-    /** Send one SMS through text.lk. Returns [ok, responseText] */
-    public function send(string $phone, string $message): array
+    /** Send one SMS through text.lk. Returns [ok, responseText]. $key / $sender: to test unsaved credentials */
+    public function send(string $phone, string $message, ?string $key = null, ?string $sender = null): array
     {
-        if (!$this->enabled()) {
-            return [false, 'SMS is not set up: text.lk credentials are missing in .env'];
+        if ($key === null && !$this->enabled()) {
+            return [false, 'SMS is not set up: enter the text.lk credentials in SMS settings'];
         }
         try {
             $res = Http::timeout(20)
-                ->withToken($this->apiKey())
+                ->withToken($key ?? $this->apiKey())
                 ->acceptJson()
                 ->post('https://app.text.lk/api/v3/sms/send', [
                     'recipient' => $phone,
-                    'sender_id' => $this->senderId(),
+                    'sender_id' => $sender ?? $this->senderId(),
                     'type' => self::smsType($message),
                     'message' => $message,
                 ]);
@@ -187,7 +311,7 @@ class LoanSmsService
      */
     public function queueEntrySms(IncomeExpenses $e): array
     {
-        if (!$this->enabled()) {
+        if (!$this->entryEnabled()) {
             return ['status' => 'off', 'message' => ''];
         }
         $party = $this->partyOf($e);
@@ -231,6 +355,7 @@ class LoanSmsService
         [$ok, $resp] = $this->send($phone, $text);
 
         $this->log([
+            'kind' => 'entry', 'period' => null,
             'party_type' => $isCustomer ? 'customer' : 'farmer',
             'party_key' => $isCustomer ? (string) $model->id : strtoupper(trim($model->code)),
             'party_name' => $name, 'phone' => $phone, 'balance' => $balance, 'income_expense_id' => $e->id,
@@ -257,5 +382,133 @@ class LoanSmsService
             return $s ? [$s, $s->name ?: $s->code, $s->telephone_no] : null;
         }
         return null;
+    }
+
+    // ------------------------------------------------ monthly loan balance SMS
+
+    /** Every customer that owes money and has a phone: [type, key, name, phone, balance] */
+    public function monthlyRecipients(): array
+    {
+        $rows = IncomeExpenses::whereIn('loan_type', self::CUSTOMER_TYPES)
+            ->where(fn ($q) => $q->whereNull('status')->orWhere('status', '!=', 'return'))
+            ->groupBy('customer_id', 'customer_short_name')
+            ->selectRaw('customer_id, customer_short_name, SUM(amount) AS total')
+            ->get();
+
+        // loans saved with only the typed code count for the customer with that code
+        $byCode = Customer::pluck('id', 'short_name');
+        $totals = [];
+        foreach ($rows as $r) {
+            $id = $r->customer_id ?: ($r->customer_short_name !== null ? ($byCode[$r->customer_short_name] ?? null) : null);
+            if ($id) {
+                $totals[$id] = ($totals[$id] ?? 0) + (float) $r->total;
+            }
+        }
+
+        $out = [];
+        $owing = array_filter($totals, fn ($t) => -$t > 0.004);
+        if ($owing) {
+            foreach (Customer::whereIn('id', array_keys($owing))->get() as $c) {
+                $phone = self::normalizePhone($c->telephone_no);
+                if ($phone) {
+                    $out[] = ['customer', (string) $c->id, $c->name ?: $c->short_name, $phone, round(-$owing[$c->id], 2)];
+                }
+            }
+        }
+        usort($out, fn ($a, $b) => strcasecmp($a[2], $b[2]));
+
+        return $out;
+    }
+
+    public static function period(?Carbon $at = null): string
+    {
+        return ($at ?? Carbon::now(self::tz()))->format('Y-m');
+    }
+
+    /** Parties already sent this month's statement */
+    public function sentKeys(string $period): array
+    {
+        if (!$this->hasLogTable()) {
+            return [];
+        }
+        return DB::table('loan_sms_logs')
+            ->where('kind', 'monthly')->where('period', $period)->where('status', 'sent')
+            ->get(['party_type', 'party_key'])
+            ->map(fn ($r) => $r->party_type . ':' . $r->party_key)
+            ->all();
+    }
+
+    /** Is this month's statement due and not finished? (from the monthly day on) */
+    public function monthlyDue(): bool
+    {
+        if (!$this->monthlyEnabled() || !$this->hasLogTable()) {
+            return false;
+        }
+        $now = Carbon::now(self::tz());
+        if ($now->day < $this->monthlyDay()) {
+            return false;
+        }
+        return !Cache::store('file')->has('loan-sms-monthly-done:' . self::period($now))
+            && !DB::table('loan_sms_logs')->where('kind', 'monthly_run')->where('period', self::period($now))->exists();
+    }
+
+    /**
+     * Send this month's loan balance SMS to everyone who owes money and has not had it yet.
+     * Returns counts. Safe to call again: already-sent parties are skipped.
+     */
+    public function runMonthly(): array
+    {
+        $result = ['sent' => 0, 'failed' => 0, 'skipped' => 0, 'period' => self::period(), 'busy' => false];
+        if (!$this->monthlyEnabled()) {
+            $result['error'] = 'මාසික SMS ක්‍රියාත්මක නැත: SMS සැකසුම් තුළ text.lk විස්තර සුරකින්න';
+            return $result;
+        }
+        if (!$this->hasLogTable()) {
+            $result['error'] = 'Run the migrations first (loan_sms_logs table missing)';
+            return $result;
+        }
+
+        $lock = Cache::store('file')->lock('loan-sms-monthly', 1800);
+        if (!$lock->get()) {
+            $result['busy'] = true;
+            return $result;
+        }
+
+        try {
+            @set_time_limit(0);
+            $month = Carbon::now(self::tz());
+            $period = self::period($month);
+            $done = array_flip($this->sentKeys($period));
+
+            foreach ($this->monthlyRecipients() as [$type, $key, $name, $phone, $balance]) {
+                if (isset($done["{$type}:{$key}"])) {
+                    $result['skipped']++;
+                    continue;
+                }
+                $text = $this->monthlyMessage($name, $balance, $month);
+                [$ok, $resp] = $this->send($phone, $text);
+                $this->log([
+                    'kind' => 'monthly', 'period' => $period, 'party_type' => $type, 'party_key' => $key,
+                    'party_name' => $name, 'phone' => $phone, 'balance' => $balance, 'income_expense_id' => null,
+                    'message' => $text, 'status' => $ok ? 'sent' : 'failed', 'response' => $resp,
+                ]);
+                $result[$ok ? 'sent' : 'failed']++;
+            }
+
+            // Mark the month as run (failed ones can be retried with the "send now" button)
+            if (!DB::table('loan_sms_logs')->where('kind', 'monthly_run')->where('period', $period)->exists()) {
+                $this->log([
+                    'kind' => 'monthly_run', 'period' => $period, 'party_type' => 'system', 'party_key' => '-',
+                    'party_name' => null, 'phone' => null, 'balance' => null, 'income_expense_id' => null,
+                    'message' => "sent {$result['sent']}, failed {$result['failed']}", 'status' => 'sent', 'response' => null,
+                ]);
+            }
+            Cache::store('file')->put('loan-sms-monthly-done:' . $period, true, now()->addDays(40));
+            Log::info('Monthly loan SMS', $result);
+        } finally {
+            $lock->release();
+        }
+
+        return $result;
     }
 }

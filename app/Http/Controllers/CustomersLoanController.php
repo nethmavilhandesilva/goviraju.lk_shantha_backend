@@ -106,6 +106,16 @@ class CustomersLoanController extends Controller
         // Fetch distinct codes from GrnEntry for the wasted dropdown
         $grnCodes = GrnEntry::distinct()->pluck('code');
 
+        // Monthly loan SMS: if the server cron did not send this month's yet, send it after this response
+        try {
+            $loanSms = app(LoanSmsService::class);
+            if ($loanSms->monthlyDue()) {
+                app()->terminating(fn () => $loanSms->runMonthly());
+            }
+        } catch (\Throwable $e) {
+            \Log::warning('Monthly loan SMS check failed: ' . $e->getMessage());
+        }
+
         // Get the date from Setting model or use today as fallback
         $settingDate = Setting::value('value') ?? now()->toDateString();
 

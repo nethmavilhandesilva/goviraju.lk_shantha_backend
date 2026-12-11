@@ -15,3 +15,10 @@ Artisan::command('migrate:safe', function () {
 
     return $this->call('migrate', ['--force' => true]);
 })->purpose('Run migrations, skipping tables and columns that already exist');
+
+// Monthly loan balance SMS (text.lk). Also started by the loans page if the server cron does not run.
+\Illuminate\Support\Facades\Schedule::command('loans:monthly-sms')
+    ->dailyAt('09:00')   // sends only from the monthly day set in SMS settings, once per month
+    ->timezone('Asia/Colombo')
+    ->withoutOverlapping()
+    ->appendOutputTo(storage_path('logs/loan-sms.log'));
