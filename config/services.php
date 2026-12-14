@@ -41,12 +41,12 @@ return [
 
     // Printed customer bills are emailed here (comma separated). Override with BILL_EMAIL_TO in .env
     'bill_copy' => [
-        'to' => env('BILL_EMAIL_TO', 'nethmavilhan2005@gmail.com,thrcorner@gmail.com,shanthatrdrs@outlook.com'),
+        'to' => env('BILL_EMAIL_TO', 'thrcorner@gmail.com,shanthatrdrs@outlook.com'),
     ],
 
     // The day end report (Process Day) is emailed here (comma separated). Override with DAY_END_EMAIL_TO in .env
     'day_end_report' => [
-        'to' => env('DAY_END_EMAIL_TO', 'nethmavilhan2005@gmail.com,thrcorner@gmail.com,shanthatrdrs@outlook.com'),
+        'to' => env('DAY_END_EMAIL_TO', 'thrcorner@gmail.com,shanthatrdrs@outlook.com'),
     ],
 
     // Shown at the start of every email subject. Override with SHOP_NAME in .env

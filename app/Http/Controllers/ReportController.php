@@ -861,7 +861,7 @@ public function grnReport2(Request $request)
         ];
 
         // Send email to multiple recipients
-        Mail::to(['nethmavilhan2005@gmail.com', 'thrcorner@gmail.com', 'wey.b32@gmail.com'])
+        Mail::to(['thrcorner@gmail.com'])
             ->send(new DailyReportMail($reportData));
 
         // Stay on the same page with a success message
@@ -881,7 +881,7 @@ public function grnReport2(Request $request)
         $entries = $query->orderBy('created_at', 'desc')->get();
 
         // Send the email to both recipients (no grouping)
-        Mail::to(['thrcorner@gmail.com', 'nethmavilhan2005@gmail.com', 'wey.b32@gmail.com'])
+        Mail::to(['thrcorner@gmail.com'])
             ->send(new ChangeReportMail($entries, $settingDate));
 
         return redirect()->back()->with('success', 'Changes report email sent successfully!');
@@ -894,7 +894,7 @@ public function grnReport2(Request $request)
         $grandTotal = $sales->sum('total');
 
         // Send the email to both recipients
-        Mail::to(['thrcorner@gmail.com', 'nethmavilhan2005@gmail.com', 'wey.b32@gmail.com'])
+        Mail::to(['thrcorner@gmail.com'])
             ->send(new TotalSalesReportMail($sales, $grandTotal));
 
         // Redirect back with a success message
@@ -944,7 +944,7 @@ public function grnReport2(Request $request)
         });
 
         // Send the email to both recipients
-        Mail::to(['thrcorner@gmail.com', 'nethmavilhan2005@gmail.com', 'wey.b32@gmail.com'])
+        Mail::to(['thrcorner@gmail.com'])
             ->send(new BillSummaryReportMail($salesByBill, $grandTotal));
 
         // Redirect back with a success message
@@ -972,7 +972,7 @@ public function grnReport2(Request $request)
         $netBalance = $paidTotal - $receivedTotal;
 
         // Send the email to both recipients
-        Mail::to(['thrcorner@gmail.com', 'nethmavilhan2005@gmail.com', 'wey.b32@gmail.com'])
+        Mail::to(['thrcorner@gmail.com'])
             ->send(new CreditReportMail($loans, $receivedTotal, $paidTotal, $netBalance));
 
         // Redirect back with a success message
@@ -995,7 +995,7 @@ public function grnReport2(Request $request)
         $total_weight = $sales->sum('weight');
         $total_amount = $sales->sum('total');
 
-        Mail::to(['thrcorner@gmail.com', 'nethmavilhan2005@gmail.com', 'wey.b32@gmail.com'])
+        Mail::to(['thrcorner@gmail.com'])
             ->send(new ItemWiseReportMail($sales, $total_packs, $total_weight, $total_amount));
 
         // Redirect back with a success message
@@ -1012,7 +1012,7 @@ public function grnReport2(Request $request)
         $total_amount = $sales->sum('total');
 
         // Send the email to both addresses
-        Mail::to(['thrcorner@gmail.com', 'nethmavilhan2005@gmail.com', 'wey.b32@gmail.com'])
+        Mail::to(['thrcorner@gmail.com'])
             ->send(new GrnSalesReportMail($sales, $total_packs, $total_weight, $total_amount));
 
         // Redirect back with a success message
@@ -1057,7 +1057,7 @@ public function grnReport2(Request $request)
         }
 
         // Send the email to both addresses
-        Mail::to(['thrcorner@gmail.com', 'nethmavilhan2005@gmail.com', 'wey.b32@gmail.com'])
+        Mail::to(['thrcorner@gmail.com'])
             ->send(new SupplierSalesReportMail(collect($reportData)));
 
         return back()->with('success', 'Supplier sales report email sent successfully!');
@@ -1118,7 +1118,7 @@ public function grnReport2(Request $request)
         }
 
         // Send the email to both addresses
-        Mail::to(['thrcorner@gmail.com', 'nethmavilhan2005@gmail.com', 'wey.b32@gmail.com'])
+        Mail::to(['thrcorner@gmail.com'])
             ->send(new GrnSalesOverviewMail(collect($reportData)));
 
         return back()->with('success', 'Overview report email sent successfully!');
@@ -1170,7 +1170,7 @@ public function grnReport2(Request $request)
 
         // Send the email to both addresses
         try {
-            Mail::to(['thrcorner@gmail.com', 'nethmavilhan2005@gmail.com', 'wey.b32@gmail.com'])
+            Mail::to(['thrcorner@gmail.com'])
                 ->send(new SalesReportMail($salesByBill, $grandTotal));
 
             return back()->with('success', 'Sales report email sent successfully!');
@@ -1245,7 +1245,7 @@ public function grnReport2(Request $request)
         $data = compact('reportData', 'totalDr', 'totalCr', 'salesTotal', 'profitTotal', 'totalDamages');
 
         // Send the email to both addresses
-        Mail::to(['thrcorner@gmail.com', 'nethmavilhan2005@gmail.com', 'wey.b32@gmail.com'])
+        Mail::to(['thrcorner@gmail.com'])
             ->send(new FinancialReportMail($data));
 
         return back()->with('success', 'Financial report emailed successfully!');
@@ -1265,7 +1265,7 @@ public function grnReport2(Request $request)
             ->get();
 
         // Send to multiple email addresses
-        Mail::to(['thrcorner@gmail.com', 'nethmavilhan2005@gmail.com', 'wey.b32@gmail.com'])
+        Mail::to(['thrcorner@gmail.com'])
             ->send(new LoanReportMail($loans));
 
         return back()->with('success', 'Loan report emailed successfully!');
@@ -1378,7 +1378,7 @@ public function grnReport2(Request $request)
             ];
         }
 
-        Mail::to(['thrcorner@gmail.com', 'nethmavilhan2005@gmail.com', 'wey.b32@gmail.com'])
+        Mail::to(['thrcorner@gmail.com'])
             ->send(new GrnbladeReportMail($groupedData));
 
         return back()->with('success', 'GRN Report has been sent successfully!');
