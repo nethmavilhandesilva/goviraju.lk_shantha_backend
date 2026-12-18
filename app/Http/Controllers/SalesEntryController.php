@@ -40,12 +40,6 @@ class SalesEntryController extends Controller
                 return response()->json(['error' => 'Unauthorized'], 401);
             }
 
-            Log::info('SalesEntryController@index called', [
-                'db_id' => $currentUser->id,
-                'user_id' => $currentUser->user_id,
-                'role' => $currentUser->role,
-            ]);
-
             // ✅ Start query
             $query = Sale::with(['customer']);
 
@@ -54,23 +48,10 @@ class SalesEntryController extends Controller
                 $query->where('UniqueCode', $currentUser->dataCode());
             }
 
-            // ✅ Execute query AFTER filtering
-            $sales = $query->get();
-
-            // ✅ Separate printed/unprinted (AFTER DB filtering)
-            $printedSales = $sales->where('bill_printed', 'Y')->values();
-            $unprintedSales = $sales->where('bill_printed', 'N')->values();
-
-            Log::info('SalesEntryController@index result', [
-                'total_sales' => $sales->count(),
-                'user_filter_applied' => $currentUser->role === 'User',
-                'filtered_user_id' => $currentUser->user_id,
-            ]);
-
+            // Each sale is sent once: the billing screen polls this, so the response must stay
+            // small (the old printed_sales / unprinted_sales copies tripled it and were unused).
             return response()->json([
-                'sales' => $sales,
-                'printed_sales' => $printedSales,
-                'unprinted_sales' => $unprintedSales,
+                'sales' => $query->get(),
             ]);
 
         } catch (\Exception $e) {
@@ -397,7 +378,6 @@ class SalesEntryController extends Controller
 
     public function markAsPrinted(Request $request)
     {
-        Log::info('markAsPrinted Request Data:', $request->all());
 
         $salesIds = $request->input('sales_ids');
         if (empty($salesIds)) {
@@ -520,8 +500,8 @@ class SalesEntryController extends Controller
                 ]);
             }
 
-            // 5. ✅ SEND SMS VIA TEXT.LK
-            $this->sendCustomerBillSms($smsContext);
+            // 5. ✅ SEND SMS VIA TEXT.LK (after the response, so printing never waits for it)
+            app()->terminating(fn () => $this->sendCustomerBillSms($smsContext));
 
             return response()->json([
                 'status' => 'success',
@@ -553,7 +533,8 @@ class SalesEntryController extends Controller
             return response()->json(['status' => 'error', 'message' => 'Print request not found or expired.'], 404);
         }
 
-        $this->sendCustomerBillSms($pending['sms']);
+        $sms = $pending['sms'];
+        app()->terminating(fn () => $this->sendCustomerBillSms($sms));
 
         return response()->json(['status' => 'success', 'bill_no' => $pending['bill_no']]);
     }
@@ -937,7 +918,9 @@ class SalesEntryController extends Controller
             }
 
             // --- 8. Finalize Adjustments & Stock ---
-            $this->updateGrnRemainingStock($validatedData['item_code']);
+            foreach (array_unique(array_filter([$originalData['code'] ?? null, $sale->fresh()->code ?? null])) as $grnCode) {
+                $this->updateGrnRemainingStock($grnCode);
+            }
 
             if ($customerBillPrinted || $supplierBillPrinted) {
                 $newData = $sale->fresh();
@@ -1007,14 +990,21 @@ class SalesEntryController extends Controller
                     "Bill: " . ($sale->bill_no ?? 'N/A');
 
                 // Using your existing library
-                $textLKSMS = new \TextLK\SMS\TextLKSMSMessage();
-                $textLKSMS->recipient($adminPhone)
-                    ->message($messageBody)
-                    ->senderId(env('TEXTLK_SENDER_ID', 'TextLKDemo'))
-                    ->apiKey(env('TEXTLK_API_KEY'))
-                    ->send();
+                // Sent after the response so the cashier never waits for the SMS gateway
+                app()->terminating(function () use ($adminPhone, $messageBody) {
+                    try {
+                        (new \TextLK\SMS\TextLKSMSMessage())
+                            ->recipient($adminPhone)
+                        ->message($messageBody)
+                        ->senderId(env('TEXTLK_SENDER_ID', 'TextLKDemo'))
+                        ->apiKey(env('TEXTLK_API_KEY'))
+                        ->send();
+                    } catch (\Throwable $smsEx) {
+                        Log::error('Admin SMS failed: ' . $smsEx->getMessage());
+                    }
+                });
 
-                Log::info("Detailed update SMS sent for Sale ID: " . $sale->id);
+                Log::info("Detailed update SMS queued for Sale ID: " . $sale->id);
 
             } catch (\Exception $smsEx) {
                 Log::error("Update SMS Failed: " . $smsEx->getMessage());
@@ -1145,14 +1135,21 @@ private function calculateKuliya($itemCode, $itemName, $weight, $packs = 0)
                         "Wt: {$sale->weight}, Pk: {$sale->packs}\n" .
                         "Price: {$sale->price_per_kg}, Tot: {$sale->total}";
 
-                    $textLKSMS = new \TextLK\SMS\TextLKSMSMessage();
-                    $textLKSMS->recipient($adminPhone)
-                        ->message($messageBody)
-                        ->senderId(env('TEXTLK_SENDER_ID', 'TextLKDemo'))
-                        ->apiKey(env('TEXTLK_API_KEY'))
-                        ->send();
+                    // Sent after the response so the cashier never waits for the SMS gateway
+                    app()->terminating(function () use ($adminPhone, $messageBody) {
+                        try {
+                            (new \TextLK\SMS\TextLKSMSMessage())
+                                ->recipient($adminPhone)
+                            ->message($messageBody)
+                            ->senderId(env('TEXTLK_SENDER_ID', 'TextLKDemo'))
+                            ->apiKey(env('TEXTLK_API_KEY'))
+                            ->send();
+                        } catch (\Throwable $smsEx) {
+                            Log::error('Admin SMS failed: ' . $smsEx->getMessage());
+                        }
+                    });
 
-                    Log::info("Deletion SMS sent for Printed Sale ID: " . $sale->id);
+                    Log::info("Deletion SMS queued for Printed Sale ID: " . $sale->id);
 
                 } catch (\Exception $smsEx) {
                     // We catch SMS errors separately so the DB deletion still happens
@@ -1186,49 +1183,44 @@ private function calculateKuliya($itemCode, $itemName, $weight, $packs = 0)
     }
 
 
-    public function updateGrnRemainingStock(): void
+    /**
+     * Recalculates the remaining packs/weight of GRN stock with SQL sums.
+     * With a code: only that GRN code (what a sale edit/delete touches). Without: every code.
+     * (The old version loaded every GRN row, every sale and the whole sales history into
+     * memory on each call, which got slower every day as the history grew.)
+     */
+    public function updateGrnRemainingStock(?string $code = null): void
     {
-        // Fetch all GRN entries and group them by their unique 'code'
-        $grnEntriesByCode = GrnEntry::all()->groupBy('code');
+        $codes = ($code !== null && $code !== '')
+            ? [$code]
+            : GrnEntry::select('code')->distinct()->pluck('code')->all();
 
-        // Fetch all sales and sales history entries
-        $currentSales = Sale::all()->groupBy('code');
-        $historicalSales = SalesHistory::all()->groupBy('code');
-
-        foreach ($grnEntriesByCode as $grnCode => $entries) {
-            // Calculate the total original packs and weight for the current GRN code
-            $totalOriginalPacks = $entries->sum('original_packs');
-            $totalOriginalWeight = $entries->sum('original_weight');
-            $totalWastedPacks = $entries->sum('wasted_packs');
-            $totalWastedWeight = $entries->sum('wasted_weight');
-
-            // Sum up packs and weight from sales for this specific GRN code
-            $totalSoldPacks = 0;
-            if (isset($currentSales[$grnCode])) {
-                $totalSoldPacks += $currentSales[$grnCode]->sum('packs');
-            }
-            if (isset($historicalSales[$grnCode])) {
-                $totalSoldPacks += $historicalSales[$grnCode]->sum('packs');
+        foreach ($codes as $grnCode) {
+            if ($grnCode === null || $grnCode === '') {
+                continue;
             }
 
-            $totalSoldWeight = 0;
-            if (isset($currentSales[$grnCode])) {
-                $totalSoldWeight += $currentSales[$grnCode]->sum('weight');
-            }
-            if (isset($historicalSales[$grnCode])) {
-                $totalSoldWeight += $historicalSales[$grnCode]->sum('weight');
+            $grn = GrnEntry::where('code', $grnCode)
+                ->selectRaw('COUNT(*) as n,
+                    COALESCE(SUM(original_packs), 0) as op, COALESCE(SUM(original_weight), 0) as ow,
+                    COALESCE(SUM(wasted_packs), 0) as wp, COALESCE(SUM(wasted_weight), 0) as ww')
+                ->first();
+            if (!$grn || (int) $grn->n === 0) {
+                continue;
             }
 
-            // Calculate remaining stock based on all original, sold, and wasted amounts
-            $remainingPacks = $totalOriginalPacks - $totalSoldPacks - $totalWastedPacks;
-            $remainingWeight = $totalOriginalWeight - $totalSoldWeight - $totalWastedWeight;
+            $sold = Sale::where('code', $grnCode)
+                ->selectRaw('COALESCE(SUM(packs), 0) as p, COALESCE(SUM(weight), 0) as w')->first();
+            $soldHistory = SalesHistory::where('code', $grnCode)
+                ->selectRaw('COALESCE(SUM(packs), 0) as p, COALESCE(SUM(weight), 0) as w')->first();
 
-            // Update each individual GRN entry with the new remaining values
-            foreach ($entries as $grnEntry) {
-                $grnEntry->packs = max($remainingPacks, 0);
-                $grnEntry->weight = max($remainingWeight, 0);
-                $grnEntry->save();
-            }
+            $remainingPacks = (float) $grn->op - (float) $sold->p - (float) $soldHistory->p - (float) $grn->wp;
+            $remainingWeight = (float) $grn->ow - (float) $sold->w - (float) $soldHistory->w - (float) $grn->ww;
+
+            GrnEntry::where('code', $grnCode)->update([
+                'packs' => max($remainingPacks, 0),
+                'weight' => max($remainingWeight, 0),
+            ]);
         }
     }
 
