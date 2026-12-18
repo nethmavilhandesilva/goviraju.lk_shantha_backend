@@ -197,6 +197,19 @@ class WhatsAppService
         });
     }
 
+    /**
+     * Free "click to chat" link (wa.me) with the message filled in, for the first owner number.
+     * Works without Meta: the cashier clicks it and presses send in WhatsApp.
+     */
+    public function clickToChat(string $text): ?array
+    {
+        $phone = $this->recipients()[0] ?? null;
+        if (!$phone) {
+            return null;
+        }
+        return ['phone' => $phone, 'text' => $text, 'url' => 'https://wa.me/' . $phone . '?text=' . rawurlencode($text)];
+    }
+
     // ------------------------------------------------ printed bill alerts (Sinhala)
 
     private static function num($v, int $dec = 2): string

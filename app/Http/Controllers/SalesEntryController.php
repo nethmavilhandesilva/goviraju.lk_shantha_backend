@@ -978,10 +978,13 @@ class SalesEntryController extends Controller
             DB::commit();
 
             // --- 9a. WhatsApp to the owner when a PRINTED bill was changed (sent after the response) ---
+            $waClick = null;
             if ($customerBillPrinted) {
                 try {
                     $wa = app(\App\Services\WhatsAppService::class);
-                    $wa->notifyLater('bill_changed', $wa->billChangedMessage($originalData, $sale->fresh()->toArray()));
+                    $waText = $wa->billChangedMessage($originalData, $sale->fresh()->toArray());
+                    $waClick = $wa->clickToChat($waText);
+                    $wa->notifyLater('bill_changed', $waText);
                 } catch (\Throwable $waEx) {
                     Log::error('WhatsApp (bill changed) failed: ' . $waEx->getMessage());
                 }
@@ -1017,7 +1020,7 @@ class SalesEntryController extends Controller
                 Log::error("Update SMS Failed: " . $smsEx->getMessage());
             }
 
-            return response()->json(['success' => true, 'sales' => $affectedSales->toArray()]);
+            return response()->json(['success' => true, 'sales' => $affectedSales->toArray(), 'whatsapp' => $waClick]);
 
         } catch (\Exception $e) {
             DB::rollBack();
@@ -1120,7 +1123,9 @@ private function calculateKuliya($itemCode, $itemName, $weight, $packs = 0)
                 if ($customerBillPrinted) {
                     try {
                         $wa = app(\App\Services\WhatsAppService::class);
-                        $wa->notifyLater('bill_deleted', $wa->billDeletedMessage($sale->toArray()));
+                        $waText = $wa->billDeletedMessage($sale->toArray());
+                        $waClick = $wa->clickToChat($waText);
+                        $wa->notifyLater('bill_deleted', $waText);
                     } catch (\Throwable $waEx) {
                         Log::error('WhatsApp (bill deleted) failed: ' . $waEx->getMessage());
                     }
@@ -1162,7 +1167,8 @@ private function calculateKuliya($itemCode, $itemName, $weight, $packs = 0)
 
             return response()->json([
                 'success' => true,
-                'message' => 'Sales record deleted successfully.'
+                'message' => 'Sales record deleted successfully.',
+                'whatsapp' => $waClick ?? null,
             ]);
 
         } catch (\Exception $e) {
