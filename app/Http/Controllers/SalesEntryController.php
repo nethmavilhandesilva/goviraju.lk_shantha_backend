@@ -167,9 +167,10 @@ class SalesEntryController extends Controller
             'itemsWithPackCost'
         ));
     }
-    public function store(Request $request)
+    /** Validation rules for one sales line (single save and batch save use the same rules) */
+    private function saleLineRules(): array
     {
-        $validated = $request->validate([
+        return [
             'supplier_code' => 'required|string|max:255',
             'customer_code' => 'required|string|max:255',
             'customer_name' => 'nullable|string|max:255',
@@ -184,168 +185,219 @@ class SalesEntryController extends Controller
             'bill_no' => 'nullable|string|max:255',
             'bill_printed' => 'nullable|string|in:N,Y',
             'kuliya' => 'nullable|numeric',  // ← ADD THIS LINE
+        ];
+    }
+
+    /**
+     * Saves one sales line: merges into the open zero-price line of the same customer, item and
+     * supplier, or creates a new sale. Runs inside the caller's transaction.
+     * Returns the saved (or merged) sale.
+     */
+    private function storeLine(array $validated, bool $hasKuliya, ?string $ip): Sale
+    {
+        $item = Item::where('no', $validated['item_code'])->first();
+        if (!$item) {
+            throw new \RuntimeException('Item not found.');
+        }
+
+        // --- CALCULATION LOGIC ---
+        $bagWeightPerUnit = (float) ($item->bag_real_price ?? 0);
+        $numPacks = (int) $validated['packs'];
+        $pricePerKg = (float) $validated['price_per_kg'];
+
+        $totalBagWeight = $bagWeightPerUnit * $numPacks;
+        $incomingNetWeight = (float) $validated['weight'] - $totalBagWeight;
+        $recalculatedIncomingTotal = $incomingNetWeight * $pricePerKg;
+
+        // --- KULIYA CALCULATION (USE CUSTOM VALUE IF PROVIDED) ---
+        $kuliya = $hasKuliya
+            ? (float) $validated['kuliya']
+            : $this->calculateKuliya($validated['item_code'], $validated['item_name'], $incomingNetWeight, $numPacks);
+
+        $billPrinted = $validated['bill_printed'] ?? null;
+
+        $currentEntry = [
+            'time' => now('Asia/Colombo')->format('h:i A'),
+            'weight' => (float) $validated['weight'],
+            'packs' => $numPacks
+        ];
+
+        $shouldCheckForUpdate =
+            ($billPrinted === null || $billPrinted === 'N') &&
+            $pricePerKg == 0;
+
+        if ($shouldCheckForUpdate) {
+            $existingSale = Sale::where('customer_code', strtoupper($validated['customer_code']))
+                ->where('item_code', $validated['item_code'])
+                ->where('supplier_code', $validated['supplier_code'])
+                ->where(function ($query) {
+                    $query->where('bill_printed', 'N')->orWhereNull('bill_printed');
+                })
+                ->where('price_per_kg', 0)
+                ->where('Processed', 'N')
+                ->orderBy('created_at', 'desc')
+                ->first();
+
+            if ($existingSale) {
+                $newWeight = $existingSale->weight + $incomingNetWeight;
+                $newPacks = $existingSale->packs + $numPacks;
+
+                $newTotal = $newWeight * 0;
+
+                // --- KULIYA CALCULATION FOR UPDATE (USE CUSTOM OR CALCULATE) ---
+                $updatedKuliya = $hasKuliya
+                    ? (float) $validated['kuliya']
+                    : $this->calculateKuliya($validated['item_code'], $validated['item_name'], $newWeight, $newPacks);
+
+                $history = $existingSale->breakdown_history;
+                if (is_string($history)) {
+                    $history = json_decode($history, true);
+                }
+                if (!is_array($history)) {
+                    $history = [
+                        [
+                            'time' => $existingSale->created_at->format('h:i A'),
+                            'weight' => (float) $existingSale->weight,
+                            'packs' => (int) $existingSale->packs
+                        ]
+                    ];
+                }
+
+                $history[] = $currentEntry;
+
+                $existingSale->update([
+                    'weight' => $newWeight,
+                    'packs' => $newPacks,
+                    'total' => $newTotal,
+                    'SupplierTotal' => 0,
+                    'profit' => 0,
+                    'breakdown_history' => $history,
+                    'bag_real_weight' => $bagWeightPerUnit,
+                    'Kuliya' => $updatedKuliya,
+                    'updated_at' => now(),
+                ]);
+
+                return $existingSale->fresh();
+            }
+        }
+
+        // ---------- COMMISSION & PROFIT ----------
+        $commissionAmount = 0.00;
+
+        $commissionAmount = $this->findCommissionAmount($validated['item_code'], $validated['supplier_code'], $pricePerKg);
+
+        $customerPackCost = $item->pack_cost ?? 0;
+        $customerPackLabour = $item->pack_due ?? 0;
+
+        $supplierPricePerKg = abs($pricePerKg - $commissionAmount);
+
+        $supplierTotal = $incomingNetWeight * $supplierPricePerKg;
+        // Commission earned only: the bag charge is not profit
+        $profit = $incomingNetWeight * $pricePerKg - $supplierTotal;
+
+        $settingDate = Setting::value('value') ?? now()->toDateString();
+
+        // ---------- CREATE NEW SALE ----------
+        $sale = Sale::create([
+            'supplier_code' => $validated['supplier_code'],
+            'customer_code' => strtoupper($validated['customer_code']),
+            'customer_name' => $validated['customer_name'] ?? null,
+            'item_code' => $validated['item_code'],
+            'item_name' => $validated['item_name'],
+            'weight' => $incomingNetWeight,
+            'price_per_kg' => $pricePerKg,
+            'pack_due' => $validated['pack_due'] ?? 0,
+            'total' => $recalculatedIncomingTotal,
+            'packs' => $numPacks,
+            'CustomerPackCost' => $customerPackCost,
+            'CustomerPackLabour' => $customerPackLabour,
+            'SupplierWeight' => $incomingNetWeight,
+            'SupplierPricePerKg' => $supplierPricePerKg,
+            'SupplierTotal' => $supplierTotal,
+            'SupplierPackCost' => $customerPackCost,
+            'SupplierPackLabour' => $customerPackLabour,
+            'profit' => $profit,
+            'breakdown_history' => [$currentEntry],
+            'Processed' => 'N',
+            'CustomerBillEnteredOn' => now(),
+            'UniqueCode' => auth()->user()->dataCode(),
+            'Date' => $settingDate,
+            'ip_address' => $ip,
+            'given_amount' => $validated['given_amount'] ?? null,
+            'bill_printed' => $billPrinted,
+            'bill_no' => $validated['bill_no'] ?? null,
+            'commission_amount' => $commissionAmount,
+            'bag_real_weight' => $bagWeightPerUnit,
+            'Kuliya' => $kuliya,
         ]);
 
+        return $sale->fresh();
+    }
+
+    public function store(Request $request)
+    {
+        $validated = $request->validate($this->saleLineRules());
+
         try {
-            DB::beginTransaction();
-
-            $item = Item::where('no', $validated['item_code'])->first();
-            if (!$item) {
-                return response()->json(['error' => 'Item not found.'], 422);
-            }
-
-            // --- CALCULATION LOGIC ---
-            $bagWeightPerUnit = (float) ($item->bag_real_price ?? 0);
-            $numPacks = (int) $validated['packs'];
-            $pricePerKg = (float) $validated['price_per_kg'];
-
-            $totalBagWeight = $bagWeightPerUnit * $numPacks;
-            $incomingNetWeight = (float) $validated['weight'] - $totalBagWeight;
-            $recalculatedIncomingTotal = $incomingNetWeight * $pricePerKg;
-
-            // --- KULIYA CALCULATION (USE CUSTOM VALUE IF PROVIDED) ---
-            $kuliya = $request->filled('kuliya')
-                ? (float) $validated['kuliya']
-                : $this->calculateKuliya($validated['item_code'], $validated['item_name'], $incomingNetWeight, $numPacks);
-
-            $billPrinted = $validated['bill_printed'] ?? null;
-
-            $currentEntry = [
-                'time' => now('Asia/Colombo')->format('h:i A'),
-                'weight' => (float) $validated['weight'],
-                'packs' => $numPacks
-            ];
-
-            $shouldCheckForUpdate =
-                ($billPrinted === null || $billPrinted === 'N') &&
-                $pricePerKg == 0;
-
-            if ($shouldCheckForUpdate) {
-                $existingSale = Sale::where('customer_code', strtoupper($validated['customer_code']))
-                    ->where('item_code', $validated['item_code'])
-                    ->where('supplier_code', $validated['supplier_code'])
-                    ->where(function ($query) {
-                        $query->where('bill_printed', 'N')->orWhereNull('bill_printed');
-                    })
-                    ->where('price_per_kg', 0)
-                    ->where('Processed', 'N')
-                    ->orderBy('created_at', 'desc')
-                    ->first();
-
-                if ($existingSale) {
-                    $newWeight = $existingSale->weight + $incomingNetWeight;
-                    $newPacks = $existingSale->packs + $numPacks;
-
-                    $newTotal = $newWeight * 0;
-
-                    // --- KULIYA CALCULATION FOR UPDATE (USE CUSTOM OR CALCULATE) ---
-                    $updatedKuliya = $request->filled('kuliya')
-                        ? (float) $validated['kuliya']
-                        : $this->calculateKuliya($validated['item_code'], $validated['item_name'], $newWeight, $newPacks);
-
-                    $history = $existingSale->breakdown_history;
-                    if (is_string($history)) {
-                        $history = json_decode($history, true);
-                    }
-                    if (!is_array($history)) {
-                        $history = [
-                            [
-                                'time' => $existingSale->created_at->format('h:i A'),
-                                'weight' => (float) $existingSale->weight,
-                                'packs' => (int) $existingSale->packs
-                            ]
-                        ];
-                    }
-
-                    $history[] = $currentEntry;
-
-                    $existingSale->update([
-                        'weight' => $newWeight,
-                        'packs' => $newPacks,
-                        'total' => $newTotal,
-                        'SupplierTotal' => 0,
-                        'profit' => 0,
-                        'breakdown_history' => $history,
-                        'bag_real_weight' => $bagWeightPerUnit,
-                        'Kuliya' => $updatedKuliya,
-                        'updated_at' => now(),
-                    ]);
-
-                    DB::commit();
-                    return response()->json([
-                        'success' => true,
-                        'message' => 'Existing record updated',
-                        'data' => $existingSale->fresh()
-                    ]);
-                }
-            }
-
-            // ---------- COMMISSION & PROFIT ----------
-            $commissionAmount = 0.00;
-
-            $commissionAmount = $this->findCommissionAmount($validated['item_code'], $validated['supplier_code'], $pricePerKg);
-
-            $customerPackCost = $item->pack_cost ?? 0;
-            $customerPackLabour = $item->pack_due ?? 0;
-
-            $supplierPricePerKg = abs($pricePerKg - $commissionAmount);
-
-            $supplierTotal = $incomingNetWeight * $supplierPricePerKg;
-            // Commission earned only: the bag charge is not profit
-            $profit = $incomingNetWeight * $pricePerKg - $supplierTotal;
-
-            $settingDate = Setting::value('value') ?? now()->toDateString();
-
-            // ---------- CREATE NEW SALE ----------
-            $sale = Sale::create([
-                'supplier_code' => $validated['supplier_code'],
-                'customer_code' => strtoupper($validated['customer_code']),
-                'customer_name' => $validated['customer_name'],
-                'item_code' => $validated['item_code'],
-                'item_name' => $validated['item_name'],
-                'weight' => $incomingNetWeight,
-                'price_per_kg' => $pricePerKg,
-                'pack_due' => $validated['pack_due'] ?? 0,
-                'total' => $recalculatedIncomingTotal,
-                'packs' => $numPacks,
-                'CustomerPackCost' => $customerPackCost,
-                'CustomerPackLabour' => $customerPackLabour,
-                'SupplierWeight' => $incomingNetWeight,
-                'SupplierPricePerKg' => $supplierPricePerKg,
-                'SupplierTotal' => $supplierTotal,
-                'SupplierPackCost' => $customerPackCost,
-                'SupplierPackLabour' => $customerPackLabour,
-                'profit' => $profit,
-                'breakdown_history' => [$currentEntry],
-                'Processed' => 'N',
-                'CustomerBillEnteredOn' => now(),
-                'UniqueCode' => auth()->user()->dataCode(),
-                'Date' => $settingDate,
-                'ip_address' => $request->ip(),
-                'given_amount' => $validated['given_amount'],
-                'bill_printed' => $billPrinted,
-                'bill_no' => $validated['bill_no'] ?? null,
-                'commission_amount' => $commissionAmount,
-                'bag_real_weight' => $bagWeightPerUnit,
-                'Kuliya' => $kuliya,
-            ]);
-
-            DB::commit();
+            $sale = DB::transaction(fn () => $this->storeLine($validated, $request->filled('kuliya'), $request->ip()));
 
             return response()->json([
                 'success' => true,
                 'message' => 'New record created with updated total',
-                'data' => $sale->fresh()
+                'data' => $sale,
             ]);
-
         } catch (\Exception $e) {
-            DB::rollBack();
             Log::error('Sales Entry Failed: ' . $e->getMessage());
 
             return response()->json([
                 'error' => 'Failed: ' . $e->getMessage()
             ], 422);
         }
+    }
+
+    /**
+     * Saves several sales lines in ONE request (the billing screen queues lines and sends them
+     * together, so a bill costs one round trip instead of one per line).
+     * Lines are saved in order with exactly the same rules as store(). Each line has a client_key:
+     * a line whose key was already saved (a retry after a lost response) is not saved again.
+     * Answers per line: {client_key, ok, sale} or {client_key, ok: false, error}.
+     */
+    public function bulkStore(Request $request): JsonResponse
+    {
+        $request->validate([
+            'lines' => 'required|array|min:1|max:100',
+            'lines.*.client_key' => 'required|string|max:64',
+        ]);
+
+        $results = [];
+        foreach ($request->input('lines') as $line) {
+            $key = (string) ($line['client_key'] ?? '');
+            $cacheKey = 'sale-line:' . auth()->id() . ':' . $key;
+            try {
+                $savedId = Cache::get($cacheKey);
+                if ($savedId && ($already = Sale::find($savedId))) {
+                    $results[] = ['client_key' => $key, 'ok' => true, 'sale' => $already];
+                    continue;
+                }
+
+                $validator = \Illuminate\Support\Facades\Validator::make($line, $this->saleLineRules());
+                if ($validator->fails()) {
+                    $results[] = ['client_key' => $key, 'ok' => false, 'error' => $validator->errors()->first()];
+                    continue;
+                }
+                $validated = $validator->validated();
+                $hasKuliya = isset($line['kuliya']) && $line['kuliya'] !== '' && $line['kuliya'] !== null;
+
+                $sale = DB::transaction(fn () => $this->storeLine($validated, $hasKuliya, $request->ip()));
+                Cache::put($cacheKey, $sale->id, now()->addDay());
+                $results[] = ['client_key' => $key, 'ok' => true, 'sale' => $sale];
+            } catch (\Throwable $e) {
+                Log::error('Bulk sales line failed: ' . $e->getMessage());
+                $results[] = ['client_key' => $key, 'ok' => false, 'error' => 'Failed: ' . $e->getMessage()];
+            }
+        }
+
+        return response()->json(['success' => true, 'results' => $results]);
     }
     public function markAllAsProcessed(Request $request)
     {
@@ -1319,7 +1371,7 @@ private function calculateKuliya($itemCode, $itemName, $weight, $packs = 0)
 
         // 🔹 Update the sale with both the amount and the credit flag
         $sale->update([
-            'given_amount' => $validated['given_amount'],
+            'given_amount' => $validated['given_amount'] ?? null,
             // Fallback to 'N' if the frontend doesn't send it for some reason
             'credit_transaction' => $request->get('credit_transaction', 'N'),
         ]);
