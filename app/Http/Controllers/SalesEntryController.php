@@ -977,6 +977,16 @@ class SalesEntryController extends Controller
 
             DB::commit();
 
+            // --- 9a. WhatsApp to the owner when a PRINTED bill was changed (sent after the response) ---
+            if ($customerBillPrinted) {
+                try {
+                    $wa = app(\App\Services\WhatsAppService::class);
+                    $wa->notifyLater('bill_changed', $wa->billChangedMessage($originalData, $sale->fresh()->toArray()));
+                } catch (\Throwable $waEx) {
+                    Log::error('WhatsApp (bill changed) failed: ' . $waEx->getMessage());
+                }
+            }
+
             // --- 9. SEND DETAILED UPDATE NOTIFICATION SMS ---
             try {
                 $adminPhone = '94702758908';
@@ -1105,6 +1115,16 @@ private function calculateKuliya($itemCode, $itemName, $weight, $packs = 0)
 
                 Salesadjustment::create($adjustmentData + ['type' => 'original']);
                 Salesadjustment::create($adjustmentData + ['type' => 'deleted']);
+
+                // --- WhatsApp to the owner when a line of a PRINTED bill is deleted (sent after the response) ---
+                if ($customerBillPrinted) {
+                    try {
+                        $wa = app(\App\Services\WhatsAppService::class);
+                        $wa->notifyLater('bill_deleted', $wa->billDeletedMessage($sale->toArray()));
+                    } catch (\Throwable $waEx) {
+                        Log::error('WhatsApp (bill deleted) failed: ' . $waEx->getMessage());
+                    }
+                }
 
                 // --- B. Send Deleted Notification SMS ---
                 try {

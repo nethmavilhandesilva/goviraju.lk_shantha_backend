@@ -122,6 +122,11 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::get('/financial-report', [ReportController2::class, 'getFinancialData']);
     Route::post('/financial-report/opening-cash', [ReportController2::class, 'saveOpeningCash']);
 
+    // WhatsApp (Meta Cloud API) alerts when a printed bill is changed
+    Route::get('/whatsapp/settings', [\App\Http\Controllers\WhatsAppController::class, 'getSettings']);
+    Route::post('/whatsapp/settings', [\App\Http\Controllers\WhatsAppController::class, 'saveSettings']);
+    Route::get('/whatsapp/logs', [\App\Http\Controllers\WhatsAppController::class, 'logs']);
+
     // Loan SMS (text.lk) on the loans page
     Route::get('/loan-sms/settings', [\App\Http\Controllers\LoanSmsController::class, 'getSettings']);
     Route::post('/loan-sms/settings', [\App\Http\Controllers\LoanSmsController::class, 'saveSettings']);
