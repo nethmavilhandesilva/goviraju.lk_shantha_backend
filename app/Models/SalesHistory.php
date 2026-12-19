@@ -52,6 +52,7 @@ class SalesHistory extends Model
         'supplier_bill_printed',
         'supplier_bill_no',
         'bag_real_weight',
+        'extra_pack_cost',
 
 
 

@@ -56,7 +56,12 @@ class Sale extends Model
         'loan_amount',
         'loan_taken',
         'Kuliya',
+        'extra_pack_cost',
     ];
+
+    /** Billing screen tick "1 kg less + Rs. 100" (same numbers as in the frontend's SalesEntry.jsx) */
+    public const TICK_KG = 1;
+    public const TICK_PACK_COST = 100;
     protected $casts = [
     'breakdown_history' => 'array',
      ];
