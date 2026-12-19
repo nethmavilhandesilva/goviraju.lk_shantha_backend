@@ -60,6 +60,15 @@ class ItemController extends Controller
         ]);
     }
 
+    /** Tick in the item list: take 1 kg off every new sales line of this item */
+    public function setDeductOneKg(Request $request, Item $item)
+    {
+        $validated = $request->validate(['deduct_one_kg' => 'required|boolean']);
+        $item->update($validated);
+
+        return response()->json(['item' => $item]);
+    }
+
     public function destroy(Item $item)
     {
         $item->delete();

@@ -55,6 +55,7 @@ Route::middleware('auth:sanctum')->group(function () {
     // ITEMS
     Route::apiResource('items', ItemController::class);
     Route::get('items/search/{query}', [ItemController::class, 'search']);
+    Route::put('items/{item}/deduct-one-kg', [ItemController::class, 'setDeductOneKg']);
 
     // ----------------------------------------------------------------------
     // 🆕 SUPPLIER ROUTES (Custom + Resource)

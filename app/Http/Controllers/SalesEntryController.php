@@ -205,8 +205,7 @@ class SalesEntryController extends Controller
         $numPacks = (int) $validated['packs'];
         $pricePerKg = (float) $validated['price_per_kg'];
 
-        $totalBagWeight = $bagWeightPerUnit * $numPacks;
-        $incomingNetWeight = (float) $validated['weight'] - $totalBagWeight;
+        $incomingNetWeight = $item->netWeight((float) $validated['weight'], $numPacks);
         $recalculatedIncomingTotal = $incomingNetWeight * $pricePerKg;
 
         // --- KULIYA CALCULATION (USE CUSTOM VALUE IF PROVIDED) ---
