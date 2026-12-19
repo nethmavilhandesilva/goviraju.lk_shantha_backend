@@ -38,6 +38,15 @@ $zip->close();
 unlink($zipFile);
 echo "Extracted release\n";
 
+// Extracting a release does not delete files that were removed from the project
+foreach (['app/Http/Controllers/WhatsAppController.php', 'app/Services/WhatsAppService.php',
+          'database/migrations/2026_12_18_000000_create_whatsapp_tables.php'] as $file) {
+    if (is_file($base . '/' . $file)) {
+        unlink($base . '/' . $file);
+        echo "Removed $file\n";
+    }
+}
+
 // Stale package/service/config caches can reference dev-only classes
 foreach (glob($base . '/bootstrap/cache/*.php') as $file) {
     unlink($file);

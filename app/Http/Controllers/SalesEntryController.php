@@ -1029,19 +1029,6 @@ class SalesEntryController extends Controller
 
             DB::commit();
 
-            // --- 9a. WhatsApp to the owner when a PRINTED bill was changed (sent after the response) ---
-            $waClick = null;
-            if ($customerBillPrinted) {
-                try {
-                    $wa = app(\App\Services\WhatsAppService::class);
-                    $waText = $wa->billChangedMessage($originalData, $sale->fresh()->toArray());
-                    $waClick = $wa->clickToChat($waText);
-                    $wa->notifyLater('bill_changed', $waText);
-                } catch (\Throwable $waEx) {
-                    Log::error('WhatsApp (bill changed) failed: ' . $waEx->getMessage());
-                }
-            }
-
             // --- 9. SEND DETAILED UPDATE NOTIFICATION SMS ---
             try {
                 $adminPhone = '94702758908';
@@ -1079,7 +1066,7 @@ class SalesEntryController extends Controller
                 Log::error("Update SMS Failed: " . $smsEx->getMessage());
             }
 
-            return response()->json(['success' => true, 'sales' => $affectedSales->toArray(), 'whatsapp' => $waClick]);
+            return response()->json(['success' => true, 'sales' => $affectedSales->toArray()]);
 
         } catch (\Exception $e) {
             DB::rollBack();
@@ -1178,18 +1165,6 @@ private function calculateKuliya($itemCode, $itemName, $weight, $packs = 0)
                 Salesadjustment::create($adjustmentData + ['type' => 'original']);
                 Salesadjustment::create($adjustmentData + ['type' => 'deleted']);
 
-                // --- WhatsApp to the owner when a line of a PRINTED bill is deleted (sent after the response) ---
-                if ($customerBillPrinted) {
-                    try {
-                        $wa = app(\App\Services\WhatsAppService::class);
-                        $waText = $wa->billDeletedMessage($sale->toArray());
-                        $waClick = $wa->clickToChat($waText);
-                        $wa->notifyLater('bill_deleted', $waText);
-                    } catch (\Throwable $waEx) {
-                        Log::error('WhatsApp (bill deleted) failed: ' . $waEx->getMessage());
-                    }
-                }
-
                 // --- B. Send Deleted Notification SMS ---
                 try {
                     $adminPhone = '94702758908';
@@ -1234,7 +1209,6 @@ private function calculateKuliya($itemCode, $itemName, $weight, $packs = 0)
             return response()->json([
                 'success' => true,
                 'message' => 'Sales record deleted successfully.',
-                'whatsapp' => $waClick ?? null,
             ]);
 
         } catch (\Exception $e) {
