@@ -185,7 +185,7 @@ class SalesEntryController extends Controller
             'bill_no' => 'nullable|string|max:255',
             'bill_printed' => 'nullable|string|in:N,Y',
             'kuliya' => 'nullable|numeric',  // ← ADD THIS LINE
-            'less_one_kg' => 'nullable|boolean', // tick: 1 kg less and Rs. 100 more pack cost
+            'less_one_kg' => 'nullable|boolean', // tick: 1 kg less and a pack cost of Rs. 100
         ];
     }
 
@@ -293,7 +293,7 @@ class SalesEntryController extends Controller
 
         $commissionAmount = $this->findCommissionAmount($validated['item_code'], $validated['supplier_code'], $pricePerKg);
 
-        $customerPackCost = ($item->pack_cost ?? 0) + $extraPackCost;
+        $customerPackCost = $ticked ? Sale::TICK_PACK_COST : ($item->pack_cost ?? 0);
         $customerPackLabour = $item->pack_due ?? 0;
 
         $supplierPricePerKg = abs($pricePerKg - $commissionAmount);
@@ -846,12 +846,12 @@ class SalesEntryController extends Controller
                 throw new \Exception('Item not found for calculation.');
             }
 
-            // The tick's extra pack cost stays with the line; the weight sent here is already the final one
+            // A ticked line keeps the tick's pack cost instead of the item's; the weight sent here is already the final one
             $itemPackCost = (float) ($item->pack_cost ?? 0);
             $extraPackCost = isset($validatedData['less_one_kg'])
                 ? ($validatedData['less_one_kg'] ? Sale::TICK_PACK_COST : 0)
                 : (int) $sale->extra_pack_cost;
-            $newBagPrice = $itemPackCost + $extraPackCost;
+            $newBagPrice = $extraPackCost > 0 ? $extraPackCost : $itemPackCost;
 
             // --- 3. Commission Rule Logic ---
             $commissionAmount = $this->findCommissionAmount(
@@ -959,12 +959,12 @@ class SalesEntryController extends Controller
                     'price_per_kg' => $newPricePerKg,
                     'commission_amount' => $commissionAmount,
                     'SupplierPricePerKg' => $supplierPricePerKg,
-                    // each line keeps its own extra pack cost
-                    'pack_due' => DB::raw("$itemPackCost + extra_pack_cost"),
-                    'CustomerPackLabour' => DB::raw("$itemPackCost + extra_pack_cost"),
-                    'CustomerPackCost' => DB::raw("$itemPackCost + extra_pack_cost"),
+                    // ticked lines keep the tick's pack cost
+                    'pack_due' => DB::raw("IF(extra_pack_cost > 0, extra_pack_cost, $itemPackCost)"),
+                    'CustomerPackLabour' => DB::raw("IF(extra_pack_cost > 0, extra_pack_cost, $itemPackCost)"),
+                    'CustomerPackCost' => DB::raw("IF(extra_pack_cost > 0, extra_pack_cost, $itemPackCost)"),
                     'Kuliya' => $kuliya,  // ← ADD THIS LINE
-                    'total' => DB::raw("weight * $newPricePerKg + packs * ($itemPackCost + extra_pack_cost)"),
+                    'total' => DB::raw("weight * $newPricePerKg + packs * IF(extra_pack_cost > 0, extra_pack_cost, $itemPackCost)"),
                     'SupplierTotal' => DB::raw("weight * $supplierPricePerKg"),
                     'profit' => DB::raw("(weight * $newPricePerKg) - (weight * $supplierPricePerKg)"),
                     'updated' => 'Y',
