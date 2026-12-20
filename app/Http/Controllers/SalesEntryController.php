@@ -275,6 +275,9 @@ class SalesEntryController extends Controller
                 $existingSale->update([
                     'weight' => $newWeight,
                     'packs' => $newPacks,
+                    // a ticked line stays at Rs. 100 in total however many packs are added
+                    'CustomerPackCost' => $ticked ? Sale::tickCostPerPack($newPacks) : $existingSale->CustomerPackCost,
+                    'SupplierPackCost' => $ticked ? Sale::tickCostPerPack($newPacks) : $existingSale->SupplierPackCost,
                     'total' => $newTotal,
                     'SupplierTotal' => 0,
                     'profit' => 0,
@@ -293,7 +296,7 @@ class SalesEntryController extends Controller
 
         $commissionAmount = $this->findCommissionAmount($validated['item_code'], $validated['supplier_code'], $pricePerKg);
 
-        $customerPackCost = $ticked ? Sale::TICK_PACK_COST : ($item->pack_cost ?? 0);
+        $customerPackCost = $ticked ? Sale::tickCostPerPack($numPacks) : ($item->pack_cost ?? 0);
         $customerPackLabour = $item->pack_due ?? 0;
 
         $supplierPricePerKg = abs($pricePerKg - $commissionAmount);
@@ -682,6 +685,9 @@ class SalesEntryController extends Controller
 
         // ✅ Bill Final Total (total + CustomerPackCost)
         $billFinalTotal = $itemsForSummary->sum(function ($item) {
+            if ($item->extra_pack_cost > 0) { // ticked line: Rs. 100 once
+                return (float) $item->weight * (float) $item->price_per_kg + (float) $item->packs * (float) $item->CustomerPackCost;
+            }
             return (float) $item->total + (float) $item->CustomerPackCost;
         });
 
@@ -851,7 +857,10 @@ class SalesEntryController extends Controller
             $extraPackCost = isset($validatedData['less_one_kg'])
                 ? ($validatedData['less_one_kg'] ? Sale::TICK_PACK_COST : 0)
                 : (int) $sale->extra_pack_cost;
-            $newBagPrice = $extraPackCost > 0 ? $extraPackCost : $itemPackCost;
+            $linePacks = (int) $validatedData['packs'];
+            $newBagPrice = $extraPackCost > 0 ? Sale::tickCostPerPack($linePacks) : $itemPackCost;
+            // Supplier reports show total - CustomerPackLabour: for a ticked line that is its whole Rs. 100
+            $newPackLabour = $extraPackCost > 0 ? ($linePacks > 0 ? $extraPackCost : 0) : $itemPackCost;
 
             // --- 3. Commission Rule Logic ---
             $commissionAmount = $this->findCommissionAmount(
@@ -920,9 +929,9 @@ class SalesEntryController extends Controller
                 'SupplierPricePerKg' => $supplierPricePerKg,
                 'SupplierTotal' => $newSupplierTotal,
                 'pack_due' => $newBagPrice,
-                'CustomerPackLabour' => $newBagPrice,
+                'CustomerPackLabour' => $newPackLabour,
                 'CustomerPackCost' => $newBagPrice,
-                'SupplierPackCost' => $extraPackCost === (int) $sale->extra_pack_cost ? $sale->SupplierPackCost : $newBagPrice,
+                'SupplierPackCost' => $extraPackCost > 0 || (int) $sale->extra_pack_cost > 0 ? $newBagPrice : $sale->SupplierPackCost,
                 'extra_pack_cost' => $extraPackCost,
                 'total' => $newTotal,
                 'profit' => $newProfit,
@@ -953,18 +962,21 @@ class SalesEntryController extends Controller
                     });
                 }
 
+                $packCostSql = "IF(extra_pack_cost > 0, extra_pack_cost / GREATEST(packs, 1), $itemPackCost)";
+
                 $updateQuery->update([
                     'item_code' => $itemCode,
                     'item_name' => $validatedData['item_name'],
                     'price_per_kg' => $newPricePerKg,
                     'commission_amount' => $commissionAmount,
                     'SupplierPricePerKg' => $supplierPricePerKg,
-                    // ticked lines keep the tick's pack cost
-                    'pack_due' => DB::raw("IF(extra_pack_cost > 0, extra_pack_cost, $itemPackCost)"),
-                    'CustomerPackLabour' => DB::raw("IF(extra_pack_cost > 0, extra_pack_cost, $itemPackCost)"),
-                    'CustomerPackCost' => DB::raw("IF(extra_pack_cost > 0, extra_pack_cost, $itemPackCost)"),
+                    // ticked lines keep the tick's Rs. 100, shared over their packs
+                    'pack_due' => DB::raw($packCostSql),
+                    'CustomerPackLabour' => DB::raw("IF(extra_pack_cost > 0, IF(packs > 0, extra_pack_cost, 0), $itemPackCost)"),
+                    'CustomerPackCost' => DB::raw($packCostSql),
+                    'SupplierPackCost' => DB::raw("IF(extra_pack_cost > 0, $packCostSql, SupplierPackCost)"),
                     'Kuliya' => $kuliya,  // ← ADD THIS LINE
-                    'total' => DB::raw("weight * $newPricePerKg + packs * IF(extra_pack_cost > 0, extra_pack_cost, $itemPackCost)"),
+                    'total' => DB::raw("weight * $newPricePerKg + packs * $packCostSql"),
                     'SupplierTotal' => DB::raw("weight * $supplierPricePerKg"),
                     'profit' => DB::raw("(weight * $newPricePerKg) - (weight * $supplierPricePerKg)"),
                     'updated' => 'Y',

@@ -60,11 +60,18 @@ class Sale extends Model
     ];
 
     /**
-     * Billing screen tick: 1 kg less for EACH pack, and the pack cost is Rs. 100 INSTEAD of the item's own pack cost
+     * Billing screen tick: 1 kg less for EACH pack, and the pack cost is Rs. 100 in TOTAL for the line INSTEAD of the item's own
      * (same numbers as in the frontend's SalesEntry.jsx). extra_pack_cost holds the 100 on ticked lines, else 0.
      */
     public const TICK_KG = 1;
     public const TICK_PACK_COST = 100;
+
+    /** Bills and reports multiply CustomerPackCost by packs, so a ticked line stores its Rs. 100 shared over the packs. */
+    public static function tickCostPerPack(int $packs): float
+    {
+        return self::TICK_PACK_COST / max($packs, 1);
+    }
+
     protected $casts = [
     'breakdown_history' => 'array',
      ];
