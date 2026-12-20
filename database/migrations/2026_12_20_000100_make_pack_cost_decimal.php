@@ -5,8 +5,7 @@ use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Support\Facades\Schema;
 
 /**
- * A ticked line costs Rs. 100 in total, so its cost per pack is 100 / packs (33.33... for 3 packs).
- * The whole-number columns would cut that to 33. History too, because Day Process copies the columns.
+ * Pack costs can have cents. History too, because Day Process copies the columns.
  */
 return new class extends Migration
 {
