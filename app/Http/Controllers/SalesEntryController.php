@@ -511,6 +511,9 @@ class SalesEntryController extends Controller
                     'SupplierTotal' => (float) $sale->SupplierTotal,
                     'SupplierPricePerKg' => (float) $sale->SupplierPricePerKg,
                     'CustomerPackCost' => (float) ($sale->CustomerPackCost ?? 0),
+                    // the bill shows the real and the reduced weight of ticked lines
+                    'extra_pack_cost' => (int) ($sale->extra_pack_cost ?? 0),
+                    'bag_real_weight' => (float) ($sale->bag_real_weight ?? 0),
                     'Kuliya' => (float) ($sale->Kuliya ?? 0),
                     'commission_amount' => (float) ($sale->commission_amount ?? 0),
                 ];
