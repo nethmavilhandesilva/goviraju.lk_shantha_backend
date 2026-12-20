@@ -185,7 +185,7 @@ class SalesEntryController extends Controller
             'bill_no' => 'nullable|string|max:255',
             'bill_printed' => 'nullable|string|in:N,Y',
             'kuliya' => 'nullable|numeric',  // ← ADD THIS LINE
-            'less_one_kg' => 'nullable|boolean', // tick: 1 kg less and a pack cost of Rs. 100
+            'less_one_kg' => 'nullable|boolean', // tick: 1 kg less per pack and a pack cost of Rs. 100
         ];
     }
 
@@ -211,7 +211,7 @@ class SalesEntryController extends Controller
         $ticked = (bool) ($validated['less_one_kg'] ?? false);
         $extraPackCost = $ticked ? Sale::TICK_PACK_COST : 0;
         if ($ticked) {
-            $incomingNetWeight = max(round($incomingNetWeight - Sale::TICK_KG, 3), 0);
+            $incomingNetWeight = max(round($incomingNetWeight - Sale::TICK_KG * $numPacks, 3), 0);
         }
         $recalculatedIncomingTotal = $incomingNetWeight * $pricePerKg;
 
