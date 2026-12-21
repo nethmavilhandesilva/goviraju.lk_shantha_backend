@@ -266,7 +266,19 @@ public function financialData(?string $from = null, ?string $to = null): array
         $settingDate = Setting::orderBy('created_at', 'desc')->first();
         $settingDateValue = $settingDate ? $settingDate->value : Carbon::now()->format('Y-m-d H:i');
 
+        // Held customer bills (the "unprinted" list on the sales screen)
+        $unprintedBillsTotal = (float) Sale::where('bill_printed', 'N')->sum('total');
+
+        // Supplier amounts not yet on a printed supplier bill (the "unprinted" supplier list)
+        $unprintedSupplierTotal = (float) Sale::whereNotNull('supplier_code')
+            ->where(function ($q) {
+                $q->where('supplier_bill_printed', 'N')->orWhereNull('supplier_bill_printed');
+            })
+            ->sum('SupplierTotal');
+
         return [
+                'unprintedBillsTotal' => $unprintedBillsTotal,
+                'unprintedSupplierTotal' => $unprintedSupplierTotal,
                 'reportData' => $reportData,
                 'totalDr' => $totalDr,
                 'totalCr' => $totalCr,
