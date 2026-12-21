@@ -359,6 +359,9 @@ public function generateFSeriesBill(): JsonResponse
     \Log::info('Validation passed', ['validated' => $validated]);
 
     $ids = $validated['transaction_ids'];
+    if ($blocked = Sale::blockedPriceResponse($ids)) {
+        return $blocked;
+    }
 
     // defer_sms: the page prints first and then calls confirm-print (send SMS) or
     // cancel-print (put the bill back to unprinted). Without it: old behaviour.

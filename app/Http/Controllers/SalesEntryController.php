@@ -445,6 +445,9 @@ class SalesEntryController extends Controller
         if (empty($salesIds)) {
             return response()->json(['status' => 'error', 'message' => 'No sales IDs provided.'], 400);
         }
+        if ($blocked = Sale::blockedPriceResponse((array) $salesIds)) {
+            return $blocked;
+        }
 
         // defer_sms: the page prints first and then calls confirm-print (send SMS) or
         // cancel-print (put the bill back to unprinted). Without it: old behaviour.

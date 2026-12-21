@@ -66,6 +66,20 @@ class Sale extends Model
     public const TICK_KG = 1;
     public const TICK_PACK_COST = 100;
 
+    /** A price of 1 per kg is not a real price: customer and supplier bills with such a line are not printed. */
+    public const BLOCKED_PRINT_PRICE = 1;
+    public const BLOCKED_PRINT_MESSAGE = 'මිල 1 ලෙස ඇති අයිතම මුද්‍රණය කළ නොහැක. කරුණාකර නිවැරදි මිල ඇතුළත් කරන්න.';
+
+    /** Error response when any of these lines has the blocked price, else null. */
+    public static function blockedPriceResponse(array $ids)
+    {
+        $items = self::whereIn('id', $ids)->where('price_per_kg', self::BLOCKED_PRINT_PRICE)->pluck('item_name')->unique()->implode(', ');
+        return $items === '' ? null : response()->json([
+            'status' => 'error',
+            'message' => self::BLOCKED_PRINT_MESSAGE . ' (' . $items . ')',
+        ], 422);
+    }
+
     protected $casts = [
     'breakdown_history' => 'array',
      ];
