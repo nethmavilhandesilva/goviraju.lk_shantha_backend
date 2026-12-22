@@ -1421,14 +1421,6 @@ private function calculateKuliya($itemCode, $itemName, $weight, $packs = 0)
             ->orderBy('created_at', 'desc')
             ->get();
 
-        // advance_created_date is a text column that can hold non-date values,
-        // so match the date prefix instead of DATE() which errors in strict mode
-        Supplier::where('advance_created_date', 'like', $processLogDate . '%')
-            ->update([
-                'advance_amount' => 0,
-                'advance_created_date' => null
-            ]);
-
         // 3️⃣ Summarize Sales by item
         $summarizedSales = Sale::selectRaw("
             item_code, item_name,
@@ -1546,6 +1538,10 @@ private function calculateKuliya($itemCode, $itemName, $weight, $packs = 0)
                 SalesHistory::insert($chunk);
             }
 
+            // Supplier advances are entered for one day: every one is cleared so the new day starts at 0.
+            // Inside the transaction, so a failed day process keeps them.
+            $advancesCleared = Supplier::where('advance_amount', '<>', 0)->update(['advance_amount' => 0]);
+
             // Delete exactly the rows that were copied to history
             // (rows added while this was running stay for the next day process)
             foreach (array_chunk($movedSaleIds, 1000) as $idChunk) {
@@ -1582,10 +1578,11 @@ private function calculateKuliya($itemCode, $itemName, $weight, $packs = 0)
 
         return response()->json([
             'success' => true,
-            'message' => "Process complete. Moved {$totalRecordsToMove} sales records. Report emailed to " . count($sentTo) . " of " . count($recipientEmails) . " recipients.",
+            'message' => "Process complete. Moved {$totalRecordsToMove} sales records. Cleared {$advancesCleared} supplier advances. Report emailed to " . count($sentTo) . " of " . count($recipientEmails) . " recipients.",
             'adjustment_date_used' => $adjustmentDate,
             'saved_date' => $processLogDate,
             'sales_records_moved' => $totalRecordsToMove,
+            'advances_cleared' => $advancesCleared,
             'emailed_to' => $sentTo,
             'day_verdict' => $summary['verdict']['title'],
         ]);
