@@ -49,7 +49,8 @@ class DayEndReports
             'total_received' => $totalReceived,
             'total_paid' => $totalPaid,
             'cash_in_hand' => $cashInHand,
-            'cash_in_hand_less_kuliya' => $cashInHand - $kuliyaTotal,
+            // cash without the kuliya taken off (cash in hand already takes it off as paid out)
+            'cash_in_hand_less_kuliya' => $cashInHand + $kuliyaTotal,
             'total_damages' => (float) ($f['totalDamages'] ?? 0),
             'total_old_loans' => (float) ($f['totalOldLoans'] ?? 0),
             'total_today_loans' => abs((float) ($f['totaltodayLoans'] ?? 0)),
