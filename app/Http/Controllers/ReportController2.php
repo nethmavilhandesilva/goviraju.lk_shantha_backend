@@ -266,15 +266,19 @@ public function financialData(?string $from = null, ?string $to = null): array
         $settingDate = Setting::orderBy('created_at', 'desc')->first();
         $settingDateValue = $settingDate ? $settingDate->value : Carbon::now()->format('Y-m-d H:i');
 
-        // Held customer bills (the "unprinted" list on the sales screen)
-        $unprintedBillsTotal = (float) Sale::where('bill_printed', 'N')->sum('total');
-
-        // Supplier amounts not yet on a printed supplier bill (the "unprinted" supplier list)
-        $unprintedSupplierTotal = (float) Sale::whereNotNull('supplier_code')
-            ->where(function ($q) {
-                $q->where('supplier_bill_printed', 'N')->orWhereNull('supplier_bill_printed');
+        // Customer bills not printed yet (held ones and lines never sent to print): their money is not
+        // in the drawer. Counted the same way as in Sales Total: value + packs x pack cost + kuliya.
+        $unprintedBillsTotal = (float) Sale::where(function ($q) {
+                $q->where('bill_printed', '<>', 'Y')->orWhereNull('bill_printed');
             })
-            ->sum('SupplierTotal');
+            ->sum(DB::raw('COALESCE(weight, 0) * COALESCE(price_per_kg, 0) + COALESCE(packs, 0) * COALESCE(CustomerPackCost, 0) + COALESCE(Kuliya, 0)'));
+
+        // Supplier amounts not on a printed supplier bill yet: not paid out of the drawer.
+        // Counted as in the supplier cost above (and on the supplier bill): farmer total + packs x pack cost.
+        $unprintedSupplierTotal = (float) Sale::where(function ($q) {
+                $q->where('supplier_bill_printed', '<>', 'Y')->orWhereNull('supplier_bill_printed');
+            })
+            ->sum(DB::raw('COALESCE(SupplierTotal, 0) + COALESCE(packs, 0) * COALESCE(CustomerPackCost, 0)'));
 
         return [
                 'unprintedBillsTotal' => $unprintedBillsTotal,
